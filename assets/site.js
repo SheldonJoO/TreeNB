@@ -1,11 +1,13 @@
 (function () {
   'use strict';
   var path = location.pathname;
+  var currentPath = path.replace(/\/index\.html$/, '/');
   document.querySelectorAll('.site-nav a').forEach(function (link) {
     var href = link.getAttribute('href');
+    link.removeAttribute('aria-current');
     if (!href || href.charAt(0) === '#') return;
-    var target = new URL(href, location.href).pathname;
-    var current = target === '/' ? path === '/' || /\/index\.html$/.test(path) : path.indexOf(target) === 0;
+    var target = new URL(href, location.href).pathname.replace(/\/index\.html$/, '/');
+    var current = target === '/' ? currentPath === '/' : currentPath.indexOf(target) === 0;
     if (current) link.setAttribute('aria-current', 'page');
   });
   var toggle = document.querySelector('.nav-toggle');

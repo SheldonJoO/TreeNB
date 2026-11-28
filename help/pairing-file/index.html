@@ -28,7 +28,7 @@
   <header class="site-header">
     <a class="brand" href="../../"><span class="brand-mark" aria-hidden="true">T</span><span><strong>TreeNB Ⅱ</strong><small>帮助中心 / 配对与使用</small></span></a>
     <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="打开导航">菜单</button>
-    <nav class="site-nav" id="site-nav" aria-label="主导航"><a href="../../#install">安装工作台</a><a href="./" aria-current="page">配对与使用</a><a href="../errors/">错误排查</a><a href="../privacy/">隐私与反馈</a><a href="https://github.com/SheldonJoO/TreeNB/releases/tag/v1.4.6">发行页</a></nav>
+    <nav class="site-nav" id="site-nav" aria-label="主导航"><a href="../../#install">安装工作台</a><a href="./index.html" aria-current="page">配对与使用</a><a href="../errors/index.html">错误排查</a><a href="../privacy/index.html">隐私与反馈</a><a href="https://github.com/SheldonJoO/TreeNB/releases/tag/v1.4.6">发行页</a></nav>
   </header>
   <main id="main">
     <section class="hero">
@@ -36,7 +36,7 @@
       <h1>配对文件与<span>使用帮助</span></h1>
       <p class="lede">从第一次配对、免电脑安装，到 Apple ID 多账号、证书复用、JIT 和常见错误，全部放在 TreeNB 自己的说明里。</p>
       <div class="meta-row"><span class="tag">适用于 TreeNB v1.4.6 / 1307</span><span class="tag">中文优先</span><span class="tag">不收集凭据</span><span class="tag">更新于 2026-11-29</span></div>
-      <div class="actions"><a class="btn" href="../../#install">返回安装工作台</a><a class="btn secondary" href="../errors/">搜索错误码</a></div>
+      <div class="actions"><a class="btn" href="../../#install">返回安装工作台</a><a class="btn secondary" href="../errors/index.html">搜索错误码</a></div>
     </section>
 
     <div class="layout">
@@ -110,7 +110,7 @@
           <h3>已知显示问题</h3>
           <p>目前有用户反馈：配对完成后，系统「开发者模式 → 配对设备」列表里没有显示 TreeNB 名称。该问题已记录到下一版本修复；修复前请以 TreeNB 内设备状态和实际安装结果为准。</p>
           <h3>不要把完整配对文件发给我们</h3>
-          <p>反馈时可以描述错误阶段、错误码和日志，但不要附完整配对文件、UDID、p12、私钥、Token 或 anisette 数据。详见 <a href="../privacy/">隐私与安全反馈</a>。</p>
+          <p>反馈时可以描述错误阶段、错误码和日志，但不要附完整配对文件、UDID、p12、私钥、Token 或 anisette 数据。详见 <a href="../privacy/index.html">隐私与安全反馈</a>。</p>
         </section>
 
         <section class="doc-section" id="accounts">
@@ -124,7 +124,7 @@
           <p>免费开发者账号每 7 天最多创建 10 个 App ID；达到上限会出现 <code>9120</code>。这与证书缺失 <code>TreeNB.OperationError 8</code> 是两个独立问题。</p>
           <h3>遇到证书错误</h3>
           <p>如果出现 <code>TreeNB.OperationError 8 / Active certificate is missing.</code>，先检查当前 Apple ID 是否激活了正确的已保存证书状态；必要时导入该账号包含私钥的 p12，不要删除其他账号材料。</p>
-          <div class="actions"><a class="btn secondary small" href="../errors/#operation-8-active-certificate">查看 OperationError 8</a><a class="btn secondary small" href="../errors/#appid-limit-9120">查看 9120</a></div>
+          <div class="actions"><a class="btn secondary small" href="../errors/index.html#operation-8-active-certificate">查看 OperationError 8</a><a class="btn secondary small" href="../errors/index.html#appid-limit-9120">查看 9120</a></div>
         </section>
 
         <section class="doc-section" id="jit">
@@ -178,21 +178,21 @@
               <tr><td>错误码也是 8，为什么处理不同</td><td>先看错误域：TreeNB.OperationError 8 是侧载证书；LCEngineErrorDomain 8 是 guest 重签。</td></tr>
             </tbody>
           </table></div>
-          <p>更多条目见 <a href="../errors/">可搜索错误对照</a>。</p>
+          <p>更多条目见 <a href="../errors/index.html">可搜索错误对照</a>。</p>
         </section>
 
         <section class="doc-section" id="feedback">
           <h2>9. 反馈与隐私</h2>
           <p>如果按本文仍无法解决，请通过 App 内错误排查页导出脱敏诊断，发送到 <a href="mailto:zhuxiandong@gmail.com">zhuxiandong@gmail.com</a>。</p>
           <p>反馈前请确认正文和附件不包含密码、2FA、p12、私钥、Token、完整配对文件、UDID 或 anisette 秘密。</p>
-          <div class="actions"><a class="btn" href="mailto:zhuxiandong@gmail.com?subject=TreeNB%20%E9%94%99%E8%AF%AF%E5%8F%8D%E9%A6%88">发送反馈邮件</a><a class="btn secondary" href="../privacy/">检查隐私清单</a></div>
+          <div class="actions"><a class="btn" href="mailto:zhuxiandong@gmail.com?subject=TreeNB%20%E9%94%99%E8%AF%AF%E5%8F%8D%E9%A6%88">发送反馈邮件</a><a class="btn secondary" href="../privacy/index.html">检查隐私清单</a></div>
           <div class="footer-links"><a href="../../">安装工作台</a><a href="https://github.com/SheldonJoO/TreeNB">GitHub 项目</a><a href="https://github.com/SheldonJoO/TreeNB/issues">公开 Issue</a><a href="https://x.com/SheldonJo_O">X / @SheldonJo_O</a></div>
           <p style="margin-top:16px;color:var(--muted);font-size:12px;">电脑更新配对步骤翻译并改编自 <a href="https://docs.sidestore.io/docs/advanced/pairing-file">SideStore Docs</a>；TreeNB 专属流程与限制由 TreeNB 项目补充。</p>
         </section>
       </div>
     </div>
   </main>
-  <footer class="site-footer"><div class="footer-row"><span>TreeNB Ⅱ · 配对与使用帮助</span><span>适用于 v1.4.6 / 1307</span></div><div class="footer-links"><a href="../../">安装工作台</a><a href="../">帮助中心</a><a href="../errors/">错误排查</a><a href="../privacy/">隐私与反馈</a><a href="../../updates/latest.json">更新清单</a></div></footer>
+  <footer class="site-footer"><div class="footer-row"><span>TreeNB Ⅱ · 配对与使用帮助</span><span>适用于 v1.4.6 / 1307</span></div><div class="footer-links"><a href="../../">安装工作台</a><a href="../index.html">帮助中心</a><a href="../errors/index.html">错误排查</a><a href="../privacy/index.html">隐私与反馈</a><a href="../../updates/latest.json">更新清单</a></div></footer>
 </div>
 <script src="../../assets/site.js"></script>
 </body>
