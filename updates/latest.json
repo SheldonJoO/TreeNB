@@ -4,6 +4,7 @@
   "bundleIdentifier": "com.openssai.app",
   "displayName": "树应用",
   "version": "1.4.6",
+  "systemVersion": "1.0.261128",
   "build": "202611281307",
   "minimumOSVersion": "15.0",
   "releasedAt": "2026-11-28T13:07:00+08:00",
