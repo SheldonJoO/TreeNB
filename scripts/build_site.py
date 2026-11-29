@@ -47,7 +47,7 @@ def main() -> None:
     parser.add_argument(
         "--ipa",
         type=Path,
-        default=ROOT / "build/ci-46110290309/TreeNB-202611281307-unsigned.ipa",
+        default=ROOT / "build/TreeNB-202611291747-unsigned.ipa",
     )
     parser.add_argument("--engine", type=Path, default=ROOT / "bootstrap" / ENGINE_NAME)
     parser.add_argument("--candidate-ipa", type=Path, action="append", required=True)

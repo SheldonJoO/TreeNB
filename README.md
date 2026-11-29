@@ -1,6 +1,6 @@
 # 🌲树应用 | TreeNewBee Ⅱ，为完美侧载而生。
 
-**侧载、树应用容器、小组件，收进同一个 App。**
+**侧载、树应用容器、小组件，收进同一个 App。v1.4.7 / 1747 公开测试版已发行。**
 
 免费 Apple ID 在手机上签名与续签；多个账号各自保存团队、证书和 anisette 状态。TreeWidget 已并入主包，桌面也能直达容器应用。
 
@@ -43,7 +43,9 @@ TreeNB 不是从零开始的。下面这些项目与开发者，奠定了侧载�
 - [StikDebug](https://github.com/StikDebug/StikDebug) —— **StikDebug project / StephenDev0**
 - [SideInstaller](https://github.com/FrizzleM/SideInstaller) —— **FrizzleM**（设计思路启发，未引入其代码）
 
-没有这些工作，就没有 TreeNB。
+SideInstaller 的免电脑产品设计、TreeNB 自有 VPN 描述文件对 LocalDevVPN 的引用方式，以及 Open Minis 用户已有的安装路径，也为本项目提供了重要参考。参考不等于复用其品牌或源码；TreeNB 保持自己的界面、文档、安装入口与品牌。
+
+没有这些工作，就没有 TreeNB。若以上名单有遗漏或署名需要更正，欢迎提交 Issue 或 Pull Request，我们会及时补全。
 
 ---
 
@@ -135,20 +137,18 @@ TreeNB 不是从零开始的。下面这些项目与开发者，奠定了侧载�
 
 ## 🧭 当前版本边界
 
-### v1.4.6 / 1307 已发布
+### v1.4.7 / 1747 公开测试版
 
-- 修复侧载描述文件安装时的错误对象生命周期崩溃。
-- 修复切换 Apple ID 后已保存证书被清空导致的错误码 8。
-- 多账号凭据、团队、证书和 anisette 状态独立持久化。
-- 新增 guest 独立错误日志、内置排查和邮件反馈。
-- 发布服务端更新清单与 unsigned IPA。
+- 多证书页提供可见的“使用此证书签名”入口；原始 p12、独立密码与证书选择完整保留。
+- 多 Apple ID 的凭据、团队、证书、私钥和 anisette 状态独立保存与恢复，切换不要求重新登录。
+- 统一 RemoteRP 的 mDNS、握手与 M6 身份，修复配对后系统列表不显示 TreeNB 的问题。
+- 加入 App 内在线更新、TreeNB 自有配对帮助、无线配对品牌与 Lockdown 可选文件非阻断提示。
+- 安装页、免电脑命令和 `updates/latest.json` 已统一到 1.4.7 / 202611291747。
+- Xcode 26 CI 构建成功；SHA256：`326e891ef3d61f476d844925a34ae48de79c1e3fa1a57e123274a67a20463e21`。
+- 本版进入公开测试：多证书切换、系统配对列表、App 内更新和旧机兼容仍需真机回归。
+- 树应用冷启动闪屏优化仍在设计阶段；微信 guest 崩溃仍需隔离证据后决定修法。
 
-### 202611291158 候选包
-
-- Xcode 26 CI 构建成功，SHA256：`dd541f802aeac3c2e6c8681065353cab938371b63fc5b99de603f7d3b51ef518`。
-- 已加入 App 内在线更新客户端、TreeNB 配对帮助、无线配对 TXT 品牌与 Lockdown 非阻断提示。
-- 仍是显式选择的候选包，没有替换正式 `latest.json` 中的 1307；以上功能等待真机验收。
-- 树应用冷启动闪屏优化仍在设计阶段；微信 guest 崩溃仍需隔离证据和共同决定修法。
+历史 1307、1023、1158 构建仍保留在发行与安装页，便于对照和回退；它们不再是最新更新目标。
 
 ---
 
@@ -198,13 +198,30 @@ cd bootstrap-engine
 ## 🌐 在线更新服务
 
 - 正式清单：<https://TreeNB.idoer.help/updates/latest.json>
-- 1307 安装包：<https://TreeNB.idoer.help/downloads/TreeNB-202611281307-unsigned.ipa>
-- 1307 只发布服务端清单和 unsigned IPA，**不包含 App 内更新客户端**。
-- 202611291158 候选包已实现客户端，按 `docs/在线更新服务协议.md` 校验版本、字节数和 SHA256，再使用当前账号既有证书在本机重签安装；服务器不接收 Apple ID、证书或私钥。
+- 1747 安装包：<https://TreeNB.idoer.help/downloads/TreeNB-202611291747-unsigned.ipa>
+- 1.4.7 已包含 App 内更新客户端，按 `docs/在线更新服务协议.md` 校验版本、字节数和 SHA256，再使用当前账号既有证书在本机重签安装。
+- 服务器只提供 unsigned IPA 与版本清单，不接收 Apple ID、密码、证书或私钥。
 
 ---
 
 ## 🤝 参与项目
+
+### 公开测试与志愿者征集
+
+v1.4.7 / 1747 正在征集**开发、测试与内测志愿者**。欢迎参与 Swift / Rust 开发、Xcode CI、网站与文档、错误指南、真机兼容性测试和翻译校对；不要求具备全部技能，能稳定复现并清楚记录问题同样重要。
+
+优先测试：
+
+1. 多 Apple ID 切换后无需重新登录，团队、证书与 anisette 状态保持独立。
+2. 多张证书可见切换，原始 p12 与密码不变，不吊销其他证书。
+3. RemoteRP 配对后系统「开发者模式 → 配对设备」持续显示 TreeNB，并可从系统取消。
+4. App 内从 1307 / 1158 更新到 1747，版本、大小与 SHA256 校验通过后本机重签安装。
+5. Lockdown 可选文件缺失不阻断当前配对协议。
+6. iOS 15–18 旧机安装、签名、续签与 TreeWidget 直达。
+
+请通过 [GitHub Issues](https://github.com/SheldonJoO/TreeNB/issues) 提交机型、系统版本、TreeNB 构建号、复现步骤和脱敏日志；涉及账号材料时使用邮件反馈，不要公开发布。欢迎在 Issue 中说明你愿意承担的测试或开发方向。
+
+### 协作方式
 
 - 先用帮助页和错误指南定位问题，避免重复 Issue。
 - 提交崩溃时附上版本、复现步骤和脱敏证据，不要提交账号秘密。

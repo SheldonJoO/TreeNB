@@ -48,7 +48,68 @@ jobs:
           submodules: recursive
           fetch-depth: 1
 
+      - name: Resolve prebuilt release IPA
+        id: resolve
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          mkdir -p build
+          if [ "$EVENT_NAME" != "release" ] || ! gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG" > /tmp/tnb-release.json; then
+            echo "prebuilt=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          PREBUILT=$(python3 - <<'PY'
+          import json
+          release = json.load(open("/tmp/tnb-release.json"))
+          manifest = json.load(open("updates/latest.json"))
+          name = f"TreeNB-{manifest['build']}-unsigned.ipa"
+          names = {asset["name"] for asset in release.get("assets", [])}
+          required = {name, "artifact-metadata.json", "SHA256SUMS.txt"}
+          print(str(required <= names).lower())
+          if required <= names:
+              open("/tmp/tnb-prebuilt-name", "w").write(name)
+          PY
+          )
+          echo "prebuilt=$PREBUILT" >> "$GITHUB_OUTPUT"
+          [ "$PREBUILT" = "true" ] || exit 0
+          NAME=$(cat /tmp/tnb-prebuilt-name)
+          gh release download "$RELEASE_TAG" --pattern "$NAME" --pattern "artifact-metadata.json" --pattern "SHA256SUMS.txt" --dir build
+          python3 - <<'PY'
+          import hashlib, json, plistlib, zipfile
+          from pathlib import Path
+          manifest = json.loads(Path("updates/latest.json").read_text())
+          metadata = json.loads(Path("build/artifact-metadata.json").read_text())
+          ipa = Path("build") / f"TreeNB-{manifest['build']}-unsigned.ipa"
+          digest = hashlib.sha256(ipa.read_bytes()).hexdigest()
+          expected = {"systemVersion": manifest["systemVersion"], "build": manifest["build"],
+                      "minimumOSVersion": manifest["minimumOSVersion"], "packageType": "unsigned_ipa",
+                      "sha256": digest, "size": ipa.stat().st_size}
+          for key, value in expected.items():
+              if manifest.get(key) != value:
+                  raise SystemExit(f"Prebuilt IPA does not match update manifest: {key}")
+          for key, value in expected.items():
+              if metadata.get(key) != value:
+                  raise SystemExit(f"Prebuilt metadata does not match update manifest: {key}")
+          with zipfile.ZipFile(ipa) as package:
+              paths = [n for n in package.namelist() if n.startswith("Payload/") and n.endswith(".app/Info.plist")]
+              if len(paths) != 1:
+                  raise SystemExit("Prebuilt IPA must contain exactly one app")
+              info = plistlib.loads(package.read(paths[0]))
+          for key, value in {"CFBundleIdentifier": manifest["bundleIdentifier"],
+                             "CFBundleShortVersionString": manifest["systemVersion"],
+                             "CFBundleVersion": manifest["build"],
+                             "MinimumOSVersion": manifest["minimumOSVersion"]}.items():
+              if info.get(key) != value:
+                  raise SystemExit(f"Prebuilt IPA Info.plist mismatch: {key}")
+          if Path("build/SHA256SUMS.txt").read_text().strip() != f"{digest}  {ipa.name}":
+              raise SystemExit("Prebuilt checksum file mismatch")
+          PY
+
       - name: Verify Xcode 26 toolchain
+        if: steps.resolve.outputs.prebuilt != 'true'
         run: |
           xcodebuild -version
           xcodebuild -version | grep -Eq '^Xcode 26\.'
@@ -57,6 +118,7 @@ jobs:
           rustup target list --installed | grep -q aarch64-apple-ios || rustup target add aarch64-apple-ios
 
       - name: Cache SPM packages
+        if: steps.resolve.outputs.prebuilt != 'true'
         uses: actions/cache@v4
         with:
           path: ~/Library/Caches/org.swift.swiftpm
@@ -65,16 +127,19 @@ jobs:
 
       # 工程由 xcodegen 描述，避免手点 pbxproj
       - name: Install xcodegen
+        if: steps.resolve.outputs.prebuilt != 'true'
         run: brew install xcodegen
 
       # 拉上游源码 → 自编译 IDevice(定位符号) → 打单包补丁 → OpenSSL → xcodegen generate
       - name: Prepare dependencies & generate project
+        if: steps.resolve.outputs.prebuilt != 'true'
         env:
           SPIKE: ${{ inputs.spike }}
         run: ./scripts/prepare_dependencies.sh
 
       - name: Archive (no signing)
         id: archive
+        if: steps.resolve.outputs.prebuilt != 'true'
         # 不再用命令行覆盖 SWIFT_ACTIVE_COMPILATION_CONDITIONS / GCC_PREPROCESSOR_DEFINITIONS：
         # 命令行设置是全局的，会覆盖每个 target 的 target 级设置，且 $(inherited) 只继承
         # project 级——会冲掉 Widget 的 WIDGET_EXTENSION，导致 cannot find 'ThemeManager' 等。
@@ -120,9 +185,11 @@ jobs:
           PY
 
       - name: Assemble unsigned IPA
+        if: steps.resolve.outputs.prebuilt != 'true'
         run: ./scripts/assemble_ipa.sh
 
       - name: Bind artifact identity
+        if: steps.resolve.outputs.prebuilt != 'true'
         env:
           SPIKE: ${{ inputs.spike }}
           EVENT_NAME: ${{ github.event_name }}
