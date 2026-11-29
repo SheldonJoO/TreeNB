@@ -177,23 +177,38 @@ def main() -> None:
 
     index = (ROOT / "index.html").read_text(encoding="utf-8")
     if args.qoder_fallback:
+        canonical = "https://treenb.idoer.help"
         for candidate in candidates:
             index = index.replace(
                 f"downloads/{candidate.name}",
-                f"https://treenb.idoer.help/downloads/{candidate.name}",
+                f"{canonical}/downloads/{candidate.name}",
             )
+        index = index.replace(
+            f"base + 'downloads/{ipa.name}'",
+            f"'{canonical}/downloads/{ipa.name}'",
+        )
+        index = index.replace(
+            f'href="downloads/{ipa.name}"',
+            f'href="{canonical}/downloads/{ipa.name}"',
+        )
+        index = index.replace(
+            "base + 'install-v146.txt'", f"'{canonical}/install-v146.txt'"
+        )
+        index = index.replace(
+            f"base + '{ENGINE_NAME}'", f"'{canonical}/{ENGINE_NAME}'"
+        )
     (dist / "index.html").write_text(index, encoding="utf-8")
     shutil.copytree(ROOT / "assets", dist / "assets")
     shutil.copytree(ROOT / "help", dist / "help")
     (dist / "CNAME").write_text("TreeNB.idoer.help\n", encoding="utf-8")
     (dist / ".nojekyll").write_text("", encoding="utf-8")
     shutil.copy2(ROOT / "bootstrap/install-v146.txt", dist / "install-v146.txt")
-    shutil.copy2(ipa, dist / "downloads" / ipa.name)
     if not args.qoder_fallback:
+        shutil.copy2(ipa, dist / "downloads" / ipa.name)
         for candidate_path in candidates:
             shutil.copy2(candidate_path, dist / "downloads" / candidate_path.name)
+        shutil.copy2(engine, dist / ENGINE_NAME)
     shutil.copy2(profile, dist / VPN_PROFILE_NAME)
-    shutil.copy2(engine, dist / ENGINE_NAME)
     for source in (ROOT / "updates").glob("*.json"):
         shutil.copy2(source, dist / "updates" / source.name)
 
