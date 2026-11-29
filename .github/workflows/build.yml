@@ -23,6 +23,10 @@ on:
         description: "打 Spike 自检包（App 内显示三问结果，无需 Mac 控制台）"
         type: boolean
         default: false
+      release_tag:
+        description: "复用指定已发布 Release 的 unsigned IPA 并签名回传"
+        type: string
+        default: ""
   release:
     types: [published]
 
@@ -41,6 +45,8 @@ jobs:
     name: Archive (unsigned)
     runs-on: macos-26
     timeout-minutes: 90
+    outputs:
+      prebuilt: ${{ steps.resolve.outputs.prebuilt }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -53,11 +59,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
           mkdir -p build
-          if [ "$EVENT_NAME" != "release" ] || ! gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG" > /tmp/tnb-release.json; then
+          if [ -z "$RELEASE_TAG" ] || ! gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG" > /tmp/tnb-release.json; then
             echo "prebuilt=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -65,6 +71,8 @@ jobs:
           import json
           release = json.load(open("/tmp/tnb-release.json"))
           manifest = json.load(open("updates/latest.json"))
+          if release.get("tag_name") != f"v{manifest['version']}":
+              raise SystemExit("Release tag does not match update manifest version")
           name = f"TreeNB-{manifest['build']}-unsigned.ipa"
           names = {asset["name"] for asset in release.get("assets", [])}
           required = {name, "artifact-metadata.json", "SHA256SUMS.txt"}
@@ -74,7 +82,13 @@ jobs:
           PY
           )
           echo "prebuilt=$PREBUILT" >> "$GITHUB_OUTPUT"
-          [ "$PREBUILT" = "true" ] || exit 0
+          if [ "$PREBUILT" != "true" ]; then
+            if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$RELEASE_TAG" ]; then
+              echo "Release is missing the validated unsigned IPA assets" >&2
+              exit 1
+            fi
+            exit 0
+          fi
           NAME=$(cat /tmp/tnb-prebuilt-name)
           gh release download "$RELEASE_TAG" --pattern "$NAME" --pattern "artifact-metadata.json" --pattern "SHA256SUMS.txt" --dir build
           python3 - <<'PY'
@@ -90,7 +104,18 @@ jobs:
           for key, value in expected.items():
               if manifest.get(key) != value:
                   raise SystemExit(f"Prebuilt IPA does not match update manifest: {key}")
-          for key, value in expected.items():
+          metadata_expected = {
+              "schemaVersion": 1,
+              "artifactKind": "unsigned",
+              "version": manifest["systemVersion"],
+              "marketingVersion": manifest["version"],
+              "build": manifest["build"],
+              "bundleIdentifier": manifest["bundleIdentifier"],
+              "minimumOSVersion": manifest["minimumOSVersion"],
+              "sha256": digest,
+              "size": ipa.stat().st_size,
+          }
+          for key, value in metadata_expected.items():
               if metadata.get(key) != value:
                   raise SystemExit(f"Prebuilt metadata does not match update manifest: {key}")
           with zipfile.ZipFile(ipa) as package:
@@ -301,7 +326,8 @@ jobs:
     # 只有 tag/release 或手动勾选 sign 才签名，避免 PR 触碰 secrets
     # Spike 包不签名（用户自行侧载），且 artifact 名不同，故排除
     if: >-
-      (github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.sign))
+      (github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && (inputs.sign || inputs.release_tag != '')))
+      && (github.event_name != 'workflow_dispatch' || inputs.release_tag == '' || needs.build.outputs.prebuilt == 'true')
       && inputs.spike != true
     runs-on: macos-26
     timeout-minutes: 30
@@ -334,11 +360,11 @@ jobs:
           retention-days: 90
 
       - name: Check release asset names
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
         run: |
           gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG" > /tmp/tnb-release.json
           python3 - <<'PY'
@@ -356,9 +382,10 @@ jobs:
           PY
 
       - name: Attach to release
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.event.release.tag_name || inputs.release_tag }}
           overwrite_files: false
           files: |
             build/*-signed.ipa
