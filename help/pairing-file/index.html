@@ -28,14 +28,14 @@
   <header class="site-header">
     <a class="brand" href="../../"><span class="brand-mark" aria-hidden="true"><img src="../../assets/treenb-app-icon.png" alt="" width="120" height="120"></span><span><strong>TreeNB Ⅱ</strong><small>帮助中心 / 配对与使用</small></span></a>
     <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="打开导航">菜单</button>
-    <nav class="site-nav" id="site-nav" aria-label="主导航"><a href="../../#install">安装工作台</a><a href="./index.html" aria-current="page">配对与使用</a><a href="../errors/index.html">错误排查</a><a href="../privacy/index.html">隐私与反馈</a><a href="https://github.com/SheldonJoO/TreeNB/releases/tag/v1.4.7">发行页</a></nav>
+    <nav class="site-nav" id="site-nav" aria-label="主导航"><a href="../../#install">安装工作台</a><a href="./index.html" aria-current="page">配对与使用</a><a href="../errors/index.html">错误排查</a><a href="../privacy/index.html">隐私与反馈</a><a href="https://github.com/SheldonJoO/TreeNB/releases/tag/v1.4.8">发行页</a></nav>
   </header>
   <main id="main">
     <section class="hero">
       <p class="eyebrow">TREE NB HELP // PAIRING &amp; USAGE</p>
       <h1>配对文件与<span>使用帮助</span></h1>
       <p class="lede">从第一次配对、免电脑安装，到 Apple ID 多账号、证书复用、JIT 和常见错误，全部放在 TreeNB 自己的说明里。</p>
-      <div class="meta-row"><span class="tag">公开测试版 v1.4.7 / 1747</span><span class="tag">多证书与 RemoteRP 修复</span><span class="tag">中文优先</span><span class="tag">不收集凭据</span><span class="tag">更新于 2026-11-29</span></div>
+      <div class="meta-row"><span class="tag">公开测试版 v1.4.8 / 2115</span><span class="tag">p12 修复与覆盖更新</span><span class="tag">中文优先</span><span class="tag">不收集凭据</span><span class="tag">更新于 2026-11-29</span></div>
       <div class="actions"><a class="btn" href="../../#install">返回安装工作台</a><a class="btn secondary" href="../errors/index.html">搜索错误码</a></div>
     </section>
 
@@ -86,11 +86,11 @@
             <li><b>保持运行：</b>配对期间保持 Open Minis 在前台，不要关闭静音播放器。</li>
           </ol>
           <p>详细操作和下载入口见 <a href="../../#install">安装工作台</a>。</p>
-          <h3>当前发行：TreeNB v1.4.7 公开测试版</h3>
-          <p>安装工作台的 Open Minis 命令固定使用 <code>TreeNB-202611291747-unsigned.ipa</code>，并显示下载进度、超时与断点续传状态；直接下载入口在 <a href="../../#profile">TreeNB 配置入口</a>。该包包含 App 内更新客户端，正式更新清单也已切换到 1.4.7。</p>
+          <h3>当前发行：TreeNB v1.4.8 公开测试版</h3>
+          <p>安装工作台的 Open Minis 命令固定使用 <code>TreeNB-202611292115-unsigned.ipa</code>，并显示下载进度、超时与断点续传状态；直接下载入口在 <a href="../../#profile">TreeNB 配置入口</a>。该包修复 p12 重置与导入，更新入口位于「我的 → 关于 TreeNB → 更新树 App」，正式更新清单也已切换到 1.4.8。</p>
           <ol class="steps">
-            <li><b>下载测试版。</b>在 iPhone 打开 <a href="../../#profile">TreeNB 配置入口</a>，下载 1747 测试版 IPA。</li>
-            <li><b>核对文件。</b>1747 测试包大小为 21,026,725 字节，SHA256 为 <code>326e891ef3d61f476d844925a34ae48de79c1e3fa1a57e123274a67a20463e21</code>。</li>
+            <li><b>下载测试版。</b>在 iPhone 打开 <a href="../../#profile">TreeNB 配置入口</a>，下载 2115 测试版 IPA；已装 1747 可直接在 App 内覆盖更新。</li>
+            <li><b>核对文件。</b>2115 测试包大小为 21030483 字节，SHA256 为 <code>244ff8c4713a9696824e1c68df56d507a4bdfe2dba976ad455ac39b41b73c3bf</code>。</li>
             <li><b>选择安装方式。</b>使用你现有的侧载工具导入该 IPA；首次配对是否需要电脑，仍按系统版本与配对文件状态判断。</li>
           </ol>
           <h3>TreeNB VPN 配置文件</h3>
@@ -169,7 +169,8 @@
           <h2>7. 更新与限制</h2>
           <ul>
             <li>正式更新清单：<a href="../../updates/latest.json">TreeNB latest.json</a></li>
-            <li>1.4.7 / 1747 已包含 App 内更新客户端，安装页、免电脑命令与更新清单版本一致。</li>
+            <li>1.4.8 / 2115 已包含 App 内更新客户端，安装页、免电脑命令与更新清单版本一致。</li>
+            <li>更新入口位于「我的 → 关于 TreeNB → 更新树 App」，会锁定当前 bundle ID 与开发团队，在本机重签后覆盖安装，不新增第二个树 App。</li>
             <li>更新时校验版本、字节数和 SHA256，再使用当前账号既有证书在本机重签安装。</li>
             <li>公开测试版通过正式清单提供更新，但不会静默安装；需要用户在 App 内确认。</li>
             <li>TreeNB 发布站不接收 Apple ID、证书、私钥、UDID、完整配对文件或 anisette 数据。</li>
@@ -189,7 +190,7 @@
               <tr><td>证书已满</td><td>不会自动吊销；由你选择要处理的证书。</td></tr>
               <tr><td>免电脑安装卡住</td><td>检查 Open Minis 1.16+、LocalDevVPN、前台运行和静音播放器。</td></tr>
               <tr><td>配对码无效</td><td>确认使用 TreeNB 的 6 位配对码，不是短信验证码。</td></tr>
-              <tr><td>App 内没有更新按钮</td><td>1307 不含客户端；请先安装 1747，再从“我的”检查更新。</td></tr>
+              <tr><td>App 内没有更新按钮</td><td>1307 不含客户端；请先安装至少 1747，再从「我的 → 关于 TreeNB」检查更新。</td></tr>
               <tr><td>错误码也是 8，为什么处理不同</td><td>先看错误域：TreeNB.OperationError 8 是侧载证书；LCEngineErrorDomain 8 是 guest 重签。</td></tr>
             </tbody>
           </table></div>
@@ -207,7 +208,7 @@
       </div>
     </div>
   </main>
-  <footer class="site-footer"><div class="footer-row"><span>TreeNB Ⅱ · 配对与使用帮助</span><span>适用于 v1.4.7 / 1747</span></div><div class="footer-links"><a href="../../">安装工作台</a><a href="../index.html">帮助中心</a><a href="../errors/index.html">错误排查</a><a href="../privacy/index.html">隐私与反馈</a><a href="../../updates/latest.json">更新清单</a></div></footer>
+  <footer class="site-footer"><div class="footer-row"><span>TreeNB Ⅱ · 配对与使用帮助</span><span>适用于 v1.4.8 / 2115</span></div><div class="footer-links"><a href="../../">安装工作台</a><a href="../index.html">帮助中心</a><a href="../errors/index.html">错误排查</a><a href="../privacy/index.html">隐私与反馈</a><a href="../../updates/latest.json">更新清单</a></div></footer>
 </div>
 <script src="../../assets/site.js"></script>
 </body>

@@ -1,0 +1,157 @@
+#!/bin/sh
+# TreeNB 免电脑首次安装引导脚本（运行在 Open Minis 的 shell 里）
+#
+# 本脚本负责检测环境、下载并校验 TreeNB IPA 与引导引擎，再启动本地网页完成
+# Apple ID 登录、设备配对、签名和安装。凭证只在本机处理。
+
+set -eu
+
+TNB_BOOTSTRAP_VERSION="1.4.8"
+EXPECT_IPA_SIZE="21030483"
+EXPECT_IPA_SHA="244ff8c4713a9696824e1c68df56d507a4bdfe2dba976ad455ac39b41b73c3bf"
+EXPECT_ENGINE_SHA="6c1911dd4a1f62f799c5e2147fc34ab121817511b6444c043dc9ffdfd8d1044c"
+
+# 网页会把 2115 公开测试版的绝对地址作为第 1 个参数传入。
+SITE_IPA_URL="${1:-${TNB_IPA_URL:-}}"
+IPA_URL="${SITE_IPA_URL:-https://treenb.idoer.help/downloads/TreeNB-202611292115-unsigned.ipa}"
+WORKDIR="${HOME}/.treenb-bootstrap"
+SITE_ENGINE_URL="${2:-${TNB_ENGINE_URL:-}}"
+if [ -z "$SITE_ENGINE_URL" ] && [ -n "$SITE_IPA_URL" ]; then
+  SITE_ENGINE_URL=$(printf '%s' "$SITE_IPA_URL" | sed 's/TreeNB-[^/?]*\.ipa/treenb-bootstrap-6c1911dd/')
+fi
+ENGINE_URL="$SITE_ENGINE_URL"
+
+say() { printf '\n[TNB] %s\n' "$*"; }
+fail() { printf '\n[TNB] 错误：%s\n' "$*" >&2; exit 1; }
+
+say "TreeNB 免电脑安装引导 v${TNB_BOOTSTRAP_VERSION}"
+
+say "检查运行环境…"
+command -v wget >/dev/null 2>&1 || command -v curl >/dev/null 2>&1 \
+  || fail "找不到下载工具（wget / curl）。"
+if command -v sha256sum >/dev/null 2>&1; then
+  SHA_CMD="sha256sum"
+elif command -v shasum >/dev/null 2>&1; then
+  SHA_CMD="shasum -a 256"
+else
+  fail "缺少 SHA256 校验工具（sha256sum / shasum），已停止安装。"
+fi
+file_sha256() {
+  if [ "$SHA_CMD" = "sha256sum" ]; then
+    sha256sum "$1" 2>/dev/null | cut -d ' ' -f 1
+  else
+    shasum -a 256 "$1" 2>/dev/null | cut -d ' ' -f 1
+  fi
+}
+
+if [ -f /System/Library/CoreServices/SystemVersion.plist ]; then
+  IOS_VER=$(grep -A1 ProductVersion /System/Library/CoreServices/SystemVersion.plist \
+    | tail -1 | sed -E 's/.*<string>([0-9]+).*/\1/' 2>/dev/null || echo "?")
+  say "检测到 iOS 主版本：${IOS_VER}"
+else
+  IOS_VER="?"
+  say "无法读取系统版本，继续尝试。"
+fi
+
+mkdir -p "$WORKDIR"
+
+say "下载 TreeNB 2115 公开测试版安装包…"
+IPA="$WORKDIR/TreeNB-202611292115-unsigned.ipa"
+IPA_TMP="$WORKDIR/.TreeNB-202611292115-unsigned.ipa.part"
+if [ -f "$IPA" ] && [ "$(file_sha256 "$IPA")" = "$EXPECT_IPA_SHA" ]; then
+  say "已有通过校验的 2115 安装包，跳过重复下载。"
+else
+  if [ -f "$IPA_TMP" ]; then
+    PART_SIZE=$(wc -c < "$IPA_TMP" | tr -d ' ')
+    if [ "${PART_SIZE:-0}" -ge "$EXPECT_IPA_SIZE" ] 2>/dev/null; then
+      rm -f "$IPA_TMP"
+    else
+      say "发现未完成下载（${PART_SIZE} 字节），尝试断点续传。"
+    fi
+  fi
+
+  IPA_OK=0
+  if command -v wget >/dev/null 2>&1; then
+    say "使用 wget 下载；终端会显示实时进度。"
+    if wget -c --tries=2 --timeout=30 "$IPA_URL" -O "$IPA_TMP"; then
+      IPA_OK=1
+    else
+      say "wget 未完成，改用 curl 继续下载。"
+    fi
+  fi
+  if [ "$IPA_OK" != "1" ] && command -v curl >/dev/null 2>&1; then
+    curl -fL --connect-timeout 20 --max-time 600 --retry 2 --retry-delay 2 -C - \
+      "$IPA_URL" -o "$IPA_TMP" || fail "IPA 下载失败，请检查网络后重新运行；已下载部分会保留。"
+    IPA_OK=1
+  fi
+  [ "$IPA_OK" = "1" ] || fail "没有可用的下载工具，已停止安装。"
+
+  IPA_SIZE=$(wc -c < "$IPA_TMP" | tr -d ' ')
+  [ "$IPA_SIZE" = "$EXPECT_IPA_SIZE" ] \
+    || fail "IPA 大小不符（${IPA_SIZE}/${EXPECT_IPA_SIZE} 字节），可能下载未完成。"
+  IPA_SHA=$(file_sha256 "$IPA_TMP")
+  [ "$IPA_SHA" = "$EXPECT_IPA_SHA" ] \
+    || fail "IPA 校验失败（SHA256=${IPA_SHA}），已停止安装。"
+  mv -f "$IPA_TMP" "$IPA" || fail "保存 IPA 失败。"
+fi
+[ -s "$IPA" ] || fail "下载到的 IPA 是空文件。"
+IPA_SHA=$(file_sha256 "$IPA")
+[ "$IPA_SHA" = "$EXPECT_IPA_SHA" ] || fail "IPA 校验失败（SHA256=$IPA_SHA）。"
+say "IPA 已下载并通过校验：${IPA}（$(wc -c < "$IPA" | tr -d ' ') 字节）"
+
+say "准备引导引擎（强制更新到最新版）…"
+ENGINE="$WORKDIR/treenb-bootstrap"
+ENGINE_TMP="$WORKDIR/.treenb-bootstrap.new"
+if [ -z "$ENGINE_URL" ]; then
+  fail "未指定引擎地址（引擎是可选的第 2 个参数 / 同站托管）。"
+fi
+NONCE=$(date +%s 2>/dev/null)$(od -An -N2 -tx2 /dev/urandom 2>/dev/null | tr -d ' \n')
+case "$ENGINE_URL" in
+  *\?*) SEP='&' ;;
+  *)    SEP='?' ;;
+esac
+CAS=$(printf '%s' "$ENGINE_URL" | sed 's#treenb-bootstrap[^?]*#treenb-bootstrap-6c1911dd#')
+ENGINE_CANDIDATES="$ENGINE_URL $CAS ${ENGINE_URL}${SEP}cb=${NONCE} ${CAS}${SEP}cb=${NONCE}"
+
+ENGINE_OK=0
+LAST_INFO=""
+for URL in $ENGINE_CANDIDATES; do
+  rm -f "$ENGINE_TMP"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --retry 2 "$URL" -o "$ENGINE_TMP" 2>/dev/null || continue
+  else
+    wget -q --tries=2 "$URL" -O "$ENGINE_TMP" 2>/dev/null || continue
+  fi
+  [ -s "$ENGINE_TMP" ] || { LAST_INFO="空文件：$URL"; continue; }
+  MAGIC=$(od -An -tx1 -N4 "$ENGINE_TMP" 2>/dev/null | tr -d ' \n')
+  [ "$MAGIC" = "7f454c46" ] || { LAST_INFO="非 ELF（magic=$MAGIC，可能是 403/缓存页）：$URL"; continue; }
+  ESIZE=$(wc -c < "$ENGINE_TMP" | tr -d ' ')
+  if [ "${ESIZE:-0}" -lt 5000000 ] 2>/dev/null; then
+    LAST_INFO="文件被截断（size=${ESIZE}）：$URL"; continue
+  fi
+  LHASH=$(file_sha256 "$ENGINE_TMP")
+  if [ "$LHASH" != "$EXPECT_ENGINE_SHA" ]; then
+    LAST_INFO="sha256 不符（拿到 ${LHASH:-空}，期望 ${EXPECT_ENGINE_SHA}，size=${ESIZE}）：$URL"
+    continue
+  fi
+  ENGINE_OK=1
+  break
+done
+[ "$ENGINE_OK" = "1" ] || { rm -f "$ENGINE_TMP"; fail "全部引擎地址均失败。最后一次：${LAST_INFO:-无}。请把这行发我以定位。"; }
+
+mv -f "$ENGINE_TMP" "$ENGINE"
+chmod +x "$ENGINE" || fail "引擎授权失败。"
+say "引擎已更新：${ENGINE}（$(wc -c < "$ENGINE" | tr -d ' ') 字节）"
+
+say "──────────────────────────────────────────────"
+say "TreeNB 引导引擎已在本机启动。"
+say "请在 Minis 自带浏览器打开终端打印的 127.0.0.1 地址，"
+say "五步流程（连接 → Apple ID → 签名 → 安装 → 交接）会显示在网页里。"
+say "当前 v1.4.8：网页内输入 Apple ID 密码 → 设备配对 → 注册设备 → 签名 → 安装。"
+say "配对时会弹播放器放静音，千万别关；6 位码会弹通知，去 设置 → 开发者模式 → Pair with TreeNB 输入。"
+say "需 Open Minis 1.16+ 与 LocalDevVPN 已连接；配对时播放器保持开启即可。"
+say "IPA 已下载到：${IPA}"
+say "──────────────────────────────────────────────"
+
+say "启动引导引擎（终端会保持在运行，直到你关闭）…"
+exec "$ENGINE" install --ipa "$IPA"
