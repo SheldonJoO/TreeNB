@@ -21,13 +21,13 @@
 set -eu
 
 TNB_BOOTSTRAP_VERSION="1.4.6"
-EXPECT_IPA_SHA="e44908407e6ef9219484d99519331421a76d9e71ce7c65d44ed3125bddcd8649"
+EXPECT_IPA_SIZE="21012124"
+EXPECT_IPA_SHA="dd541f802aeac3c2e6c8681065353cab938371b63fc5b99de603f7d3b51ef518"
 EXPECT_ENGINE_SHA="6c1911dd4a1f62f799c5e2147fc34ab121817511b6444c043dc9ffdfd8d1044c"
 
-# IPA 地址：优先用第 1 个参数（网页生成的命令会把同站 IPA 绝对地址传进来），
-# 其次用环境变量，最后回退到 GitHub Release 兼容地址。
+# IPA 地址：网页生成的命令会传入 1158 候选包的绝对地址。
 SITE_IPA_URL="${1:-${TNB_IPA_URL:-}}"
-IPA_URL="${SITE_IPA_URL:-https://github.com/SheldonJoO/TreeNB/releases/download/v1.4.6/TreeNB-202611281307-unsigned.ipa}"
+IPA_URL="${SITE_IPA_URL:-https://treenb.idoer.help/downloads/TreeNB-202611291158-unsigned.ipa}"
 WORKDIR="${HOME}/.treenb-bootstrap"
 # 引擎地址：第 2 个参数（网页同站托管），其次环境变量。引擎是 aarch64 静态 ELF。
 SITE_ENGINE_URL="${2:-${TNB_ENGINE_URL:-}}"
@@ -74,12 +74,44 @@ fi
 mkdir -p "$WORKDIR"
 
 # ---- 步骤 2：下载 TreeNB IPA ----
-say "下载 TreeNB 安装包…"
-IPA="$WORKDIR/TreeNB-unsigned.ipa"
-if command -v curl >/dev/null 2>&1; then
-  curl -fsSL --retry 3 "$IPA_URL" -o "$IPA" || fail "IPA 下载失败，请检查网络或发布源。"
+say "下载 TreeNB 1158 候选安装包…"
+IPA="$WORKDIR/TreeNB-202611291158-unsigned.ipa"
+IPA_TMP="$WORKDIR/.TreeNB-202611291158-unsigned.ipa.part"
+if [ -f "$IPA" ] && [ "$(file_sha256 "$IPA")" = "$EXPECT_IPA_SHA" ]; then
+  say "已有通过校验的 1158 安装包，跳过重复下载。"
 else
-  wget -q --tries=3 "$IPA_URL" -O "$IPA" || fail "IPA 下载失败，请检查网络或发布源。"
+  if [ -f "$IPA_TMP" ]; then
+    PART_SIZE=$(wc -c < "$IPA_TMP" | tr -d ' ')
+    if [ "${PART_SIZE:-0}" -ge "$EXPECT_IPA_SIZE" ] 2>/dev/null; then
+      rm -f "$IPA_TMP"
+    else
+      say "发现未完成下载（${PART_SIZE} 字节），尝试断点续传。"
+    fi
+  fi
+
+  IPA_OK=0
+  if command -v wget >/dev/null 2>&1; then
+    say "使用 wget 下载；终端会显示实时进度。"
+    if wget -c --tries=2 --timeout=30 "$IPA_URL" -O "$IPA_TMP"; then
+      IPA_OK=1
+    else
+      say "wget 未完成，改用 curl 继续下载。"
+    fi
+  fi
+  if [ "$IPA_OK" != "1" ] && command -v curl >/dev/null 2>&1; then
+    curl -fL --connect-timeout 20 --max-time 600 --retry 2 --retry-delay 2 -C - \
+      "$IPA_URL" -o "$IPA_TMP" || fail "IPA 下载失败，请检查网络后重新运行；已下载部分会保留。"
+    IPA_OK=1
+  fi
+  [ "$IPA_OK" = "1" ] || fail "没有可用的下载工具，已停止安装。"
+
+  IPA_SIZE=$(wc -c < "$IPA_TMP" | tr -d ' ')
+  [ "$IPA_SIZE" = "$EXPECT_IPA_SIZE" ] \
+    || fail "IPA 大小不符（${IPA_SIZE}/${EXPECT_IPA_SIZE} 字节），可能下载未完成。"
+  IPA_SHA=$(file_sha256 "$IPA_TMP")
+  [ "$IPA_SHA" = "$EXPECT_IPA_SHA" ] \
+    || fail "IPA 校验失败（SHA256=${IPA_SHA}），已停止安装。"
+  mv -f "$IPA_TMP" "$IPA" || fail "保存 IPA 失败。"
 fi
 [ -s "$IPA" ] || fail "下载到的 IPA 是空文件。"
 IPA_SHA=$(file_sha256 "$IPA")

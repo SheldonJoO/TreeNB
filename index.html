@@ -153,7 +153,7 @@
             <div class="terminal">
               <div class="terminal-bar"><span>shell — TreeNB 安装器</span><span aria-hidden="true">● ● ●</span></div>
               <div class="terminal-log" aria-label="安装准备状态">
-                <p class="log-line">[系统] TreeNB v1.4.6 / 构建 202611281307</p>
+                <p class="log-line">[系统] TreeNB v1.4.6 / 候选构建 202611291158</p>
                 <p class="log-line">[系统] 当前站点命令已生成</p>
                 <p class="log-line"><span class="success">[就绪]</span> IPA 与引导引擎已绑定 SHA256</p>
                 <p class="log-line"><span class="info">[输入]</span> 等待复制命令</p>
@@ -165,7 +165,7 @@
             </div>
             <div class="actions">
               <button class="btn" id="copy" type="button" data-copy="#cmd">复制安装命令</button>
-              <a class="btn secondary" href="downloads/TreeNB-202611281307-unsigned.ipa">下载 unsigned IPA</a>
+              <a class="btn secondary" href="downloads/TreeNB-202611291158-unsigned.ipa">下载 1158 候选 IPA</a>
             </div>
             <p id="copy-status" class="sr-only" role="status" aria-live="polite"></p>
             <ol class="steps">
@@ -183,18 +183,18 @@
           <div class="panel-head"><span id="artifact-title">安装包与校验</span><small>ARTIFACT</small></div>
           <div class="panel-body">
             <dl class="meta">
-              <div><dt>版本</dt><dd>1.4.6 / 1307</dd></div>
+              <div><dt>版本</dt><dd>1.4.6 / 1158 候选</dd></div>
               <div><dt>最低系统</dt><dd>iOS 15.0</dd></div>
-              <div><dt>文件大小</dt><dd>20,940,372 字节</dd></div>
+              <div><dt>文件大小</dt><dd>21,012,124 字节</dd></div>
               <div><dt>安装方式</dt><dd>本机重签后安装</dd></div>
             </dl>
-            <p class="hash">SHA256<br>e44908407e6ef9219484d99519331421a76d9e71ce7c65d44ed3125bddcd8649</p>
+            <p class="hash">SHA256<br>dd541f802aeac3c2e6c8681065353cab938371b63fc5b99de603f7d3b51ef518</p>
             <div class="downloads">
-              <a class="download-link" href="downloads/TreeNB-202611281307-unsigned.ipa"><span>unsigned IPA</span><span aria-hidden="true">↓</span></a>
-              <a class="download-link" href="updates/latest.json"><span>正式更新清单</span><span aria-hidden="true">↗</span></a>
+              <a class="download-link" href="downloads/TreeNB-202611291158-unsigned.ipa"><span>1158 候选 IPA</span><span aria-hidden="true">↓</span></a>
+              <a class="download-link" href="updates/latest.json"><span>正式更新清单（1307）</span><span aria-hidden="true">↗</span></a>
               <a class="download-link" href="https://github.com/SheldonJoO/TreeNB/releases/tag/v1.4.6"><span>GitHub Release</span><span aria-hidden="true">↗</span></a>
             </div>
-            <div class="notice"><strong>1307 的更新边界</strong>已提供服务端清单，但没有 App 内更新客户端。下一版才会加入“校验版本、字节数、SHA256 后本机重签安装”。</div>
+            <div class="notice"><strong>候选与正式版分开。</strong>Minis 免电脑命令使用 1158 候选包，已包含 App 内更新客户端；正式更新清单仍指向 1307，不会把候选包静默推送为稳定版。</div>
           </div>
         </aside>
       </div>
@@ -257,10 +257,10 @@
   if (path.charAt(path.length - 1) !== '/') path += '/';
   var base = origin + path;
   var sharecode = new URLSearchParams(window.location.search).get('sharecode');
-  var query = '?' + (sharecode ? 'sharecode=' + encodeURIComponent(sharecode) + '&' : '') + 'v=1.4.6';
+  var query = '?' + (sharecode ? 'sharecode=' + encodeURIComponent(sharecode) + '&' : '') + 'v=1.4.6-1158';
   function shellQuote(value) { return "'" + value.replace(/'/g, "'\\''") + "'"; }
   var script = shellQuote(base + 'install-v146.txt' + query);
-  var ipa = shellQuote(base + 'downloads/TreeNB-202611281307-unsigned.ipa' + query);
+  var ipa = shellQuote(base + 'downloads/TreeNB-202611291158-unsigned.ipa' + query);
   var engine = shellQuote(base + 'treenb-bootstrap-6c1911dd' + query);
   document.getElementById('cmd').textContent = 'wget -qO- ' + script + ' | sh -s -- ' + ipa + ' ' + engine;
 })();
