@@ -4,6 +4,7 @@ upstream/
 # 构建产物
 build/
 dist/
+qoder-dist/
 *.xcarchive
 *.ipa
 DerivedData/

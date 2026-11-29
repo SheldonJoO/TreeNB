@@ -58,6 +58,7 @@ def main() -> None:
     )
     parser.add_argument("--engine", type=Path, default=ROOT / "bootstrap" / ENGINE_NAME)
     parser.add_argument("--candidate-ipa", type=Path, action="append", required=True)
+    parser.add_argument("--qoder-fallback", action="store_true")
     args = parser.parse_args()
 
     manifest = json.loads((ROOT / "updates/latest.json").read_text(encoding="utf-8"))
@@ -168,21 +169,29 @@ def main() -> None:
     if sha256(engine) != ENGINE_SHA256:
         raise SystemExit("Bootstrap engine SHA256 mismatch")
 
-    dist = ROOT / "dist"
+    dist = ROOT / ("qoder-dist" if args.qoder_fallback else "dist")
     if dist.exists():
         shutil.rmtree(dist)
     (dist / "downloads").mkdir(parents=True)
     (dist / "updates").mkdir()
 
-    shutil.copy2(ROOT / "index.html", dist / "index.html")
+    index = (ROOT / "index.html").read_text(encoding="utf-8")
+    if args.qoder_fallback:
+        for candidate in candidates:
+            index = index.replace(
+                f"downloads/{candidate.name}",
+                f"https://treenb.idoer.help/downloads/{candidate.name}",
+            )
+    (dist / "index.html").write_text(index, encoding="utf-8")
     shutil.copytree(ROOT / "assets", dist / "assets")
     shutil.copytree(ROOT / "help", dist / "help")
     (dist / "CNAME").write_text("TreeNB.idoer.help\n", encoding="utf-8")
     (dist / ".nojekyll").write_text("", encoding="utf-8")
     shutil.copy2(ROOT / "bootstrap/install-v146.txt", dist / "install-v146.txt")
     shutil.copy2(ipa, dist / "downloads" / ipa.name)
-    for candidate_path in candidates:
-        shutil.copy2(candidate_path, dist / "downloads" / candidate_path.name)
+    if not args.qoder_fallback:
+        for candidate_path in candidates:
+            shutil.copy2(candidate_path, dist / "downloads" / candidate_path.name)
     shutil.copy2(profile, dist / VPN_PROFILE_NAME)
     shutil.copy2(engine, dist / ENGINE_NAME)
     for source in (ROOT / "updates").glob("*.json"):
