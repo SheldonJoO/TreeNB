@@ -130,7 +130,8 @@ final class HuskyAPKStore: ObservableObject {
     func reload() {
         var result: [HuskyApp] = []
         let dirs = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-        for dir in dirs where dir.isDir {
+        for dir in dirs {
+            guard (try? dir.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { continue }
             let apks = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil))?
                 .filter { $0.pathExtension.lowercased() == "apk" }
                 .sorted { a, b in

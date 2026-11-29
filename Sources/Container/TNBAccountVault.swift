@@ -97,6 +97,7 @@ private struct TNVaultTeamSnapshot {
     let team: Team?
     let previousAccount: Account?
     let createdAccount: Bool
+    let insertedTeam: Bool
 }
 
 // MARK: - 保险库
@@ -485,9 +486,11 @@ final class TNBAccountVault: ObservableObject {
         context.refreshAllObjects()
         if let teamSnapshot {
             if let team = teamSnapshot.team, !team.isDeleted {
-                context.delete(team)
-            } else {
-                teamSnapshot.team?.account = teamSnapshot.previousAccount
+                if teamSnapshot.insertedTeam {
+                    context.delete(team)
+                } else {
+                    assign(team: team, to: teamSnapshot.previousAccount)
+                }
             }
             if teamSnapshot.createdAccount && !teamSnapshot.account.isDeleted {
                 context.delete(teamSnapshot.account)
@@ -527,6 +530,13 @@ final class TNBAccountVault: ObservableObject {
         return nil
     }
 
+    private func assign(team: Team, to account: Account?) {
+        if let currentAccount = team.account, currentAccount !== account {
+            currentAccount.mutableSetValue(forKey: "teams").remove(team)
+        }
+        account?.mutableSetValue(forKey: "teams").add(team)
+    }
+
     private func ensureTeamRecord(email: String, teamID: String) throws -> TNVaultTeamSnapshot {
         let context = DatabaseManager.shared.viewContext
         let accountRequest = Account.fetchRequest()
@@ -558,11 +568,12 @@ final class TNBAccountVault: ObservableObject {
         do {
             if let existingTeam {
                 if existingTeam.account !== account {
-                    existingTeam.account = account
+                    assign(team: existingTeam, to: account)
                     try context.save()
                 }
-                return TNVaultTeamSnapshot(account: account, team: nil,
-                                           previousAccount: previousAccount, createdAccount: createdAccount)
+                return TNVaultTeamSnapshot(account: account, team: existingTeam,
+                                           previousAccount: previousAccount, createdAccount: createdAccount,
+                                           insertedTeam: false)
             }
             guard let entity = NSEntityDescription.entity(forEntityName: "Team", in: context) else {
                 throw TNVaultError.databaseUnavailable
@@ -572,13 +583,14 @@ final class TNBAccountVault: ObservableObject {
             team.name = "TreeNB 导入的团队"
             team.typeValue = 0
             team.isActiveTeam = false
-            team.account = account
+            assign(team: team, to: account)
             insertedTeam = team
             try context.save()
             return TNVaultTeamSnapshot(account: account, team: team,
-                                       previousAccount: previousAccount, createdAccount: createdAccount)
+                                       previousAccount: previousAccount, createdAccount: createdAccount,
+                                       insertedTeam: true)
         } catch {
-            if let existingTeam { existingTeam.account = previousAccount }
+            if let existingTeam { assign(team: existingTeam, to: previousAccount) }
             if let insertedTeam { context.delete(insertedTeam) }
             if createdAccount { context.delete(account) }
             throw error

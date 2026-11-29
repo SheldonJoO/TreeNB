@@ -121,8 +121,8 @@ struct HuskyAPKView: View {
             return
         }
         do {
-            guard let id = try store.importAPKs(from: apks),
-                  let app = store.apps.first(where: { $0.id == id }) else {
+            let id = try store.importAPKs(from: apks)
+            guard let app = store.apps.first(where: { $0.id == id }) else {
                 message = "APK 导入失败，请检查文件是否可读取"
                 return
             }
