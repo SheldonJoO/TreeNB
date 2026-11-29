@@ -3092,10 +3092,10 @@ old = '''    public func refresh() {
 '''
 new = '''    public func refresh() {
         let manager = PairingFileManager.shared
-        // TreeNB[C3]: before minimuxer starts, only the persisted protocol and file are authoritative.
+        // TreeNB[C3]: before minimuxer starts, show the same protocol the installer tries first.
         let runtimeProtocol = manager.activeProtocol
         if runtimeProtocol == .unknown {
-            activeProtocol = [manager.persistedActiveProtocol, manager.preferredProtocol]
+            activeProtocol = [manager.preferredProtocol, manager.persistedActiveProtocol]
                 .compactMap { $0 }
                 .first(where: { manager.hasPairingFile(for: $0) }) ?? .unknown
         } else {

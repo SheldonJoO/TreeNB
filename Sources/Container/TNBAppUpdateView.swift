@@ -1,5 +1,6 @@
 import SwiftUI
 
+@MainActor
 struct TNBAppUpdateView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model = TNBAppUpdateStore()
@@ -21,7 +22,7 @@ struct TNBAppUpdateView: View {
                         }
                     }
                     actionButtons
-                    Text("更新使用本机 Apple ID 证书和配对文件签名安装；账号、证书、私钥和配对文件不会上传到 TreeNB 服务器。安装过程中 TreeNB 可能返回主屏幕，完成后请重新打开并核对构建号。")
+                    Text("更新将使用当前 Apple ID 证书和配对文件在本机重签安装；账号、证书、私钥和配对文件不会上传到 TreeNB 服务器。安装过程中 TreeNB 可能返回主屏幕，完成后请重新打开并核对构建号。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     if let lastChecked = model.lastChecked {
@@ -38,8 +39,10 @@ struct TNBAppUpdateView: View {
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     SwiftUI.Button("完成") { dismiss() }
+                        .disabled(model.isBusy)
                 }
             }
+            .interactiveDismissDisabled(model.isBusy)
             .task { await model.check() }
         }
     }
@@ -56,6 +59,7 @@ struct TNBAppUpdateView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 Spacer(minLength: 0)
                 if model.isBusy {
@@ -77,12 +81,14 @@ struct TNBAppUpdateView: View {
                 Text(release.displayName).font(.title3.bold())
                 Spacer()
                 Text("正式版").font(.caption.weight(.semibold))
-                    .padding(.horizontal, 8, vertical: 4)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
                     .background(Color.green.opacity(0.14), in: Capsule())
             }
             detail("版本", "\(release.version) · \(release.systemVersion)")
             detail("构建", release.build)
             detail("系统要求", "iOS \(release.minimumOSVersion) 或更高")
+            detail("安装包大小", ByteCountFormatter.string(fromByteCount: release.size, countStyle: .file))
             if let date = release.releaseDate {
                 detail("发布日期", date.formatted(date: .abbreviated, time: .shortened))
             }

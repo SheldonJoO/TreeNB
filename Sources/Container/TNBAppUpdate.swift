@@ -6,10 +6,12 @@ import UIKit
 
 enum TNBAppUpdate {
     static let manifestURL = URL(string: "https://treenb.idoer.help/updates/latest.json")!
-    static let maximumPackageSize: Int64 = 1_073_741_824
+    static let maximumPackageSize: Int64 = 536_870_912
     static let maximumManifestSize = 131_072
     static let maximumArchiveEntries = 100_000
-    static let maximumExpandedSize: Int64 = 2_147_483_648
+    static let maximumExpandedSize: Int64 = 1_073_741_824
+    static let maximumCentralDirectorySize = 16_777_216
+    static let maximumExecutableSize = 134_217_728
 
     struct Release: Codable, Sendable {
         let schemaVersion: Int
@@ -30,32 +32,33 @@ enum TNBAppUpdate {
 
         func validated() throws -> Release {
             guard schemaVersion == 1, channel == "stable" else {
-                throw TNBAppUpdateError.invalidManifest("更新服务协议或发布渠道不受支持")
+                throw UpdateError.invalidManifest("更新服务协议或发布渠道不受支持")
             }
             guard bundleIdentifier == Bundle.main.bundleIdentifier else {
-                throw TNBAppUpdateError.invalidManifest("更新包不属于当前 TreeNB")
+                throw UpdateError.invalidManifest("更新包不属于当前 TreeNB")
             }
             guard installMode == "resign_and_install", packageType == "unsigned_ipa" else {
-                throw TNBAppUpdateError.invalidManifest("更新安装方式不受支持")
+                throw UpdateError.invalidManifest("更新安装方式不受支持")
             }
             guard downloadUrl.scheme?.lowercased() == "https", downloadUrl.host?.isEmpty == false,
                   downloadUrl.user == nil, downloadUrl.password == nil else {
-                throw TNBAppUpdateError.invalidManifest("更新下载地址必须是不含凭据的 HTTPS 地址")
+                throw UpdateError.invalidManifest("更新下载地址必须是不含凭据的 HTTPS 地址")
             }
             guard Int(build) != nil, build.count <= 32, !version.isEmpty, version.count <= 100,
                   !systemVersion.isEmpty, systemVersion.count <= 100, !displayName.isEmpty, displayName.count <= 100,
                   !notes.isEmpty, notes.count <= 50, notes.allSatisfy({ !$0.isEmpty && $0.count <= 2_000 }),
-                  Self.isSupportedOS(minimumOSVersion), Self.parseDate(releasedAt) != nil else {
-                throw TNBAppUpdateError.invalidManifest("版本、系统要求、发布日期或更新说明无效")
+                  Self.isValidOSVersion(minimumOSVersion), Self.parseDate(releasedAt) != nil else {
+                throw UpdateError.invalidManifest("版本、系统要求、发布日期或更新说明无效")
             }
             guard size > 0, size <= maximumPackageSize,
                   sha256.count == 64, sha256.allSatisfy({ $0.isHexDigit && !$0.isUppercase }) else {
-                throw TNBAppUpdateError.invalidManifest("安装包大小或 SHA256 无效")
+                throw UpdateError.invalidManifest("安装包大小或 SHA256 无效")
             }
             return self
         }
 
         var releaseDate: Date? { Self.parseDate(releasedAt) }
+        var isSupportedByCurrentOS: Bool { Self.isSupportedOS(minimumOSVersion) }
 
         static func parseDate(_ value: String) -> Date? {
             let formatter = ISO8601DateFormatter()
@@ -65,9 +68,16 @@ enum TNBAppUpdate {
             return formatter.date(from: value)
         }
 
+        static func isValidOSVersion(_ value: String) -> Bool {
+            let components = value.split(separator: ".", omittingEmptySubsequences: false)
+            guard (2...3).contains(components.count),
+                  components.allSatisfy({ Int($0).map { $0 >= 0 } == true }) else { return false }
+            return true
+        }
+
         static func isSupportedOS(_ value: String) -> Bool {
+            guard isValidOSVersion(value) else { return false }
             let required = value.split(separator: ".").compactMap { Int($0) }
-            guard required.count >= 2, required.allSatisfy({ $0 >= 0 }) else { return false }
             let current = ProcessInfo.processInfo.operatingSystemVersion
             for (actual, minimum) in zip([current.majorVersion, current.minorVersion, current.patchVersion], required) {
                 if actual != minimum { return actual > minimum }
@@ -105,17 +115,28 @@ enum TNBAppUpdate {
         var request = URLRequest(url: manifestURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
         request.httpMethod = "GET"
         request.setValue("TreeNB", forHTTPHeaderField: "User-Agent")
-        let (data, response): (Data, URLResponse)
+        let (bytes, response): (URLSession.AsyncBytes, URLResponse)
         do {
-            (data, response) = try await session.data(for: request)
+            (bytes, response) = try await session.bytes(for: request)
         } catch {
             throw UpdateError.network(error.localizedDescription)
         }
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              http.url?.host?.lowercased() == manifestURL.host?.lowercased() else {
             throw UpdateError.invalidResponse
         }
-        guard data.count <= maximumManifestSize else {
-            throw UpdateError.invalidManifest("更新清单过大")
+        var data = Data()
+        do {
+            for try await byte in bytes {
+                data.append(byte)
+                guard data.count <= maximumManifestSize else {
+                    throw UpdateError.invalidManifest("更新清单过大")
+                }
+            }
+        } catch let error as UpdateError {
+            throw error
+        } catch {
+            throw UpdateError.network(error.localizedDescription)
         }
         do {
             return try JSONDecoder().decode(Release.self, from: data).validated()
@@ -135,7 +156,8 @@ enum TNBAppUpdate {
             request.httpMethod = "GET"
             request.setValue("TreeNB", forHTTPHeaderField: "User-Agent")
             let (bytes, response) = try await session.bytes(for: request)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                  http.url?.host?.lowercased() == release.downloadUrl.host?.lowercased() else {
                 throw UpdateError.invalidResponse
             }
             guard FileManager.default.createFile(atPath: destination.path, contents: nil) else {
@@ -156,7 +178,8 @@ enum TNBAppUpdate {
                     hash.update(data: buffer)
                     try handle.write(contentsOf: buffer)
                     buffer.removeAll(keepingCapacity: true)
-                    await MainActor.run { progress(Double(received) / Double(release.size)) }
+                    let value = Double(received) / Double(release.size)
+                    await MainActor.run { progress(value) }
                 }
             }
             hash.update(data: buffer)
@@ -180,17 +203,21 @@ enum TNBAppUpdate {
 
     static func validatePackage(at url: URL, release: Release) async throws {
         try await Task.detached(priority: .userInitiated) {
+            let expectedEntryCount = try validateArchiveDirectory(at: url)
             let reader = try Archive.Reader.open(at: url)
             let entries = try reader.entries()
-            guard !entries.isEmpty, entries.count <= maximumArchiveEntries else {
-                throw UpdateError.verification("安装包条目数量无效")
+            guard !entries.isEmpty, entries.count == expectedEntryCount else {
+                throw UpdateError.verification("安装包目录不完整")
             }
 
             var paths = Set<String>()
             var apps = Set<String>()
             var expandedSize: Int64 = 0
             for entry in entries {
+                try Task.checkCancellation()
                 guard entry.uncompressedSize >= 0, entry.compressedSize >= 0,
+                      entry.compressedSize <= release.size,
+                      entry.localHeaderOffset + 30 <= UInt64(release.size),
                       entry.uncompressedSize <= maximumExpandedSize,
                       Self.isSafeEntry(entry) else {
                     throw UpdateError.verification("安装包包含不安全路径或链接")
@@ -213,8 +240,9 @@ enum TNBAppUpdate {
             }
 
             let prefix = "Payload/\(appName)"
-            guard let infoEntry = entries.first(where: { Self.normalizedPath($0.filename) == "\(prefix)/Info.plist" }) else {
-                throw UpdateError.verification("安装包缺少 Info.plist")
+            guard let infoEntry = entries.first(where: { Self.normalizedPath($0.filename) == "\(prefix)/Info.plist" }),
+                  infoEntry.uncompressedSize <= 2_097_152 else {
+                throw UpdateError.verification("安装包缺少 Info.plist 或该文件过大")
             }
             try reader.goToFirstFile()
             repeat {
@@ -235,8 +263,9 @@ enum TNBAppUpdate {
             }
 
             let executablePath = "\(prefix)/\(executable)"
-            guard entries.contains(where: { Self.normalizedPath($0.filename) == executablePath && !$0.isDirectory }) else {
-                throw UpdateError.verification("安装包缺少主程序")
+            guard let executableEntry = entries.first(where: { Self.normalizedPath($0.filename) == executablePath && !$0.isDirectory }),
+                  executableEntry.uncompressedSize <= maximumExecutableSize else {
+                throw UpdateError.verification("安装包缺少主程序或主程序过大")
             }
             try reader.goToFirstFile()
             repeat {
@@ -250,6 +279,57 @@ enum TNBAppUpdate {
                 throw UpdateError.verification("主程序不是 arm64 Mach-O")
             }
         }.value
+    }
+
+    static func validateArchiveDirectory(at url: URL) throws -> Int {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let fileSize = try handle.seekToEnd()
+        guard fileSize >= 22, fileSize <= maximumPackageSize else {
+            throw UpdateError.verification("安装包文件大小无效")
+        }
+        let searchSize = Int(min(fileSize, 65_557))
+        let searchOffset = fileSize - UInt64(searchSize)
+        try handle.seek(toOffset: searchOffset)
+        guard let searchData = try handle.read(upToCount: searchSize), searchData.count == searchSize else {
+            throw UpdateError.verification("无法读取安装包目录")
+        }
+
+        func uint16(_ data: Data, _ offset: Int) -> UInt16 {
+            UInt16(data[offset]) | (UInt16(data[offset + 1]) << 8)
+        }
+
+        func uint32(_ data: Data, _ offset: Int) -> UInt32 {
+            UInt32(data[offset]) | (UInt32(data[offset + 1]) << 8) |
+            (UInt32(data[offset + 2]) << 16) | (UInt32(data[offset + 3]) << 24)
+        }
+
+        var eocdOffset: Int?
+        for index in stride(from: searchData.count - 22, through: 0, by: -1) {
+            guard uint32(searchData, index) == 0x06054b50 else { continue }
+            let commentLength = Int(uint16(searchData, index + 20))
+            if index + 22 + commentLength == searchData.count {
+                eocdOffset = index
+                break
+            }
+        }
+        guard let eocd = eocdOffset,
+              uint16(searchData, eocd + 4) == 0, uint16(searchData, eocd + 6) == 0,
+              uint16(searchData, eocd + 8) == uint16(searchData, eocd + 10) else {
+            throw UpdateError.verification("安装包不是有效的单卷 ZIP")
+        }
+        let entryCount = Int(uint16(searchData, eocd + 10))
+        let directorySize = UInt64(uint32(searchData, eocd + 12))
+        let directoryOffset = UInt64(uint32(searchData, eocd + 16))
+        let eocdFileOffset = searchOffset + UInt64(eocd)
+        guard entryCount > 0, entryCount <= maximumArchiveEntries,
+              directorySize <= UInt64(maximumCentralDirectorySize),
+              directorySize >= UInt64(entryCount) * 46,
+              directoryOffset <= eocdFileOffset,
+              directorySize <= eocdFileOffset - directoryOffset else {
+            throw UpdateError.verification("安装包目录过大、越界或为空")
+        }
+        return entryCount
     }
 
     static func secureSession() -> URLSession {
@@ -277,7 +357,7 @@ final class TNBAppUpdateStore: ObservableObject {
     }
 
     @Published private(set) var phase: Phase = .idle
-    @Published private(set) var release: Release?
+    @Published private(set) var release: TNBAppUpdate.Release?
     @Published private(set) var message = "点击检查更新，只读取 TreeNB 官方更新清单。"
     @Published private(set) var progress: Double?
     @Published private(set) var lastChecked: Date?
@@ -301,8 +381,13 @@ final class TNBAppUpdateStore: ObservableObject {
                 phase = .current
                 message = "当前已是最新正式版（\(release.version)，构建 \(release.build)）"
             } else if let serverBuild = Int(release.build), serverBuild > currentBuild {
-                phase = .available
-                message = "发现新版本 \(release.version)，构建 \(release.build)"
+                if release.isSupportedByCurrentOS {
+                    phase = .available
+                    message = "发现新版本 \(release.version)，构建 \(release.build)"
+                } else {
+                    phase = .failed
+                    message = "此更新需要 iOS \(release.minimumOSVersion) 或更高，当前系统不支持。已隐藏安装按钮。"
+                }
             } else {
                 phase = .current
                 message = "当前版本不低于服务器正式版，已阻止降级安装。"
