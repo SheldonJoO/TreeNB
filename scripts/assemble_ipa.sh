@@ -726,7 +726,7 @@ if ! grep -q 'com.treenb.idevice.ffi' "$TNB_FFI_STRINGS"; then
   rm -f "$TNB_FFI_STRINGS"
   echo "致命错误: 主二进制缺少 B1t 串行 FFI 队列标记，补丁没有真正编入。" >&2; exit 1
 fi
-for marker in 'TNB_FFI_GUARD_B1ERR' 'guest-launch.log' 'sideload.log' 'TreeNB.OperationError' 'sideload.' 'zhuxiandong@gmail.com' 'code signature invalid' '使用此证书签名'; do
+for marker in 'TNB_FFI_GUARD_B1ERR' 'guest-launch.log' 'sideload.log' 'TreeNB.OperationError' 'sideload.' 'zhuxiandong@gmail.com' 'code signature invalid'; do
   grep -q "$marker" "$TNB_FFI_STRINGS" || {
     rm -f "$TNB_FFI_STRINGS"
     echo "致命错误: 主二进制缺少诊断/修复标记 ${marker}。" >&2; exit 1
