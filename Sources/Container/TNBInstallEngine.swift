@@ -22,6 +22,7 @@
 
 import Foundation
 import UIKit
+import SideSign
 
 // MARK: - 引擎状态
 
@@ -89,6 +90,7 @@ final class TNBInstallEngine {
     func install(
         ipaURL: URL,
         presentingViewController: UIViewController? = nil,
+        isTreeNBSelfUpdate: Bool = false,
         onEvent: @escaping (TNBInstallEvent) -> Void
     ) async -> Result<String, TNBInstallError> {
 
@@ -102,6 +104,15 @@ final class TNBInstallEngine {
         guard missing.isEmpty else {
             onEvent(.init(stage: .failed, message: "缺少前置条件：\(missing.joined(separator: "、"))"))
             return .failure(.prerequisites(missing))
+        }
+
+        if isTreeNBSelfUpdate {
+            do {
+                try await validateSelfUpdateIdentity()
+            } catch {
+                onEvent(.init(stage: .failed, message: error.localizedDescription))
+                return .failure(.identity(error.localizedDescription))
+            }
         }
 
         // 2) 设备连接（配对文件 → minimuxer → UDID）
@@ -130,7 +141,8 @@ final class TNBInstallEngine {
         let result = await withCheckedContinuation { (cont: CheckedContinuation<Result<InstalledApp, Error>, Never>) in
             AppManager.shared.install(
                 .url(ipaURL),
-                presentingViewController: presentingViewController
+                presentingViewController: presentingViewController,
+                isTreeNBSelfUpdate: isTreeNBSelfUpdate
             ) { result in
                 cont.resume(returning: result)
             }
@@ -148,6 +160,20 @@ final class TNBInstallEngine {
         }
     }
 
+    private func validateSelfUpdateIdentity() async throws {
+        let profileData = try Data(contentsOf: Bundle.main.provisioningProfileURL)
+        let profile = try ProvisioningProfile(data: profileData)
+        guard profile.bundleIdentifier == Bundle.main.bundleIdentifier,
+              profile.bundleIdentifier == Bundle.Info.activeBundleIdentifier,
+              !profile.teamIdentifier.isEmpty else {
+            throw TNBInstallError.identity("当前 TreeNB 的签名身份不完整，已阻止覆盖更新。")
+        }
+        let team = try await AuthManager.shared.getAuthenticatedTeam()
+        guard team.identifier == profile.teamIdentifier else {
+            throw TNBInstallError.identity("当前 Apple ID 团队与 TreeNB 原签名团队不一致。请先切回原团队，避免更新成另一个 App。")
+        }
+    }
+
     private func fail(_ err: TNBInstallError, onEvent: (TNBInstallEvent) -> Void) -> Result<String, TNBInstallError> {
         onEvent(.init(stage: .failed, message: err.localizedDescription))
         return .failure(err)
@@ -161,6 +187,7 @@ enum TNBInstallError: LocalizedError, Sendable {
     case missingPairing
     case prerequisites([String])
     case deviceConnect(String)
+    case identity(String)
     case pipeline(domain: String, code: Int, message: String)
 
     var errorDescription: String? {
@@ -169,6 +196,7 @@ enum TNBInstallError: LocalizedError, Sendable {
         case .missingPairing: return "缺少设备配对文件。"
         case .prerequisites(let items): return "缺少前置条件：\(items.joined(separator: "、"))"
         case .deviceConnect(let m): return "设备连接失败：\(m)"
+        case .identity(let message): return message
         case .pipeline(let domain, let code, let message):
             return "签名安装失败（\(domain) \(code)）：\(message)"
         }

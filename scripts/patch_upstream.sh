@@ -3618,16 +3618,251 @@ grep -q 'HuskyAPKView()' "$ROOT/Sources/Container/ContainerRootView.swift" \
 ok "安卓 APK 入口已在树🌲应用 Tab 加号（已校验）"
 
 # ---------------------------------------------------------------------------
+# C2.5 TreeNB 自更新身份锁：同 bundle ID、同 Team 覆盖安装
+# ---------------------------------------------------------------------------
+log "注入 TreeNB 自更新身份锁"
+python3 - \
+  "$SSS/AltStore/Core/Protocols/AppProtocol.swift" \
+  "$SSS/AltStore/Managing Apps/AppManager.swift" \
+  "$SSS/SideStore/Core/Operations/OperationContexts.swift" \
+  "$SSS/SideStore/Core/Operations/PipelineRunner.swift" \
+  "$SSS/SideStore/Core/Operations/PipelineOperations/UserCustomizationOperation.swift" \
+  "$SSS/SideStore/Core/Operations/PipelineOperations/FetchProvisioningProfilesOperation.swift" \
+  "$SSS/SideStore/Core/Operations/PipelineOperations/ResignAppOperation.swift" \
+  "$SSS/SideStore/Core/Operations/PipelineOperations/InstallAppOperation.swift" \
+  "$SSS/AltStore/Shell/AboutViewController.swift" <<'PYSELF'
+import sys
+
+paths = sys.argv[1:]
+
+def patch(path, replacements, marker):
+    s = open(path, encoding='utf-8').read()
+    if marker in s:
+        return
+    for old, new in replacements:
+        if old not in s:
+            sys.stderr.write(f'FATAL[SelfUpdate]: {path} 缺少锚点\n{old}\n')
+            sys.exit(3)
+        s = s.replace(old, new, 1)
+    open(path, 'w', encoding='utf-8').write(s)
+
+patch(paths[0], [(
+'''    public var storeApp: StoreApp?
+\x20\x20\x20\x20
+    public init(name: String, bundleIdentifier: String, url: URL?, storeApp: StoreApp?)''',
+'''    public var storeApp: StoreApp?
+    public var isTreeNBSelfUpdate: Bool = false
+
+    public init(name: String, bundleIdentifier: String, url: URL?, storeApp: StoreApp?)''')], 'isTreeNBSelfUpdate')
+
+patch(paths[1], [(
+r'''    func install(_ target: InstallTarget,
+                 presentingViewController: UIViewController? = nil,
+                 dbBackgroundContext: NSManagedObjectContext? = nil,
+                 context: StandaloneOperationContext? = nil,
+                 completionHandler: @escaping (Result<InstalledApp, Error>) -> Void) -> RefreshGroup
+    {
+        debugLog("[AppManager] install() called for target: \(target)")
+        let pipelineHandler = self.makePipelineHandler(presentingViewController: presentingViewController)
+        let dbContext = self.getValidDbContext(dbBackgroundContext ?? context?.dbBackgroundContext)
+
+        let app = self.resolveApp(for: target)''',
+r'''    func install(_ target: InstallTarget,
+                 presentingViewController: UIViewController? = nil,
+                 dbBackgroundContext: NSManagedObjectContext? = nil,
+                 context: StandaloneOperationContext? = nil,
+                 isTreeNBSelfUpdate: Bool = false,
+                 completionHandler: @escaping (Result<InstalledApp, Error>) -> Void) -> RefreshGroup
+    {
+        debugLog("[AppManager] install() called for target: \(target)")
+        let pipelineHandler = self.makePipelineHandler(presentingViewController: presentingViewController)
+        let dbContext = self.getValidDbContext(dbBackgroundContext ?? context?.dbBackgroundContext)
+
+        var app = self.resolveApp(for: target)
+        if isTreeNBSelfUpdate {
+            var anyApp = (app as? AnyApp) ?? AnyApp(from: app)
+            anyApp.isTreeNBSelfUpdate = true
+            app = anyApp
+        }''')], 'isTreeNBSelfUpdate: Bool = false')
+
+patch(paths[2], [(
+'''    var isStoreUpdate: Bool = false
+    var targetAppBundle: ALTApplication?''',
+'''    var isStoreUpdate: Bool = false
+    var isTreeNBSelfUpdate: Bool = false
+    var requiredFinalBundleIdentifier: String?
+    var requiredTeamIdentifier: String?
+    var targetAppBundle: ALTApplication?'''), (
+'''    var targetBundleIdentifier: String { customBundleIdentifier ?? bundleIdentifier }''',
+'''    var targetBundleIdentifier: String { requiredFinalBundleIdentifier ?? customBundleIdentifier ?? bundleIdentifier }''')], 'requiredFinalBundleIdentifier')
+
+patch(paths[3], [(
+'''        context.groupOperationsCount = operationsCount''',
+'''        context.groupOperationsCount = operationsCount
+
+        if let app = operation.app as? AnyApp, app.isTreeNBSelfUpdate {
+            let profileData = try Data(contentsOf: Bundle.main.provisioningProfileURL)
+            let profile = try ProvisioningProfile(data: profileData)
+            guard profile.bundleIdentifier == Bundle.Info.activeBundleIdentifier,
+                  !profile.teamIdentifier.isEmpty else {
+                throw OperationError.invalidParameters("TreeNB self-update identity does not match the current provisioning profile.")
+            }
+            context.isTreeNBSelfUpdate = true
+            context.requiredFinalBundleIdentifier = Bundle.Info.activeBundleIdentifier
+            context.requiredTeamIdentifier = profile.teamIdentifier
+            context.customBundleIdentifier = nil
+            context.appendTeamID = false
+        }''')], 'requiredFinalBundleIdentifier = Bundle.Info.activeBundleIdentifier')
+
+patch(paths[4], [(
+'''        if context.isStoreUpdate {
+            debugLog("[UserCustomizationOperation] Store app update button clicked; skipping customization modal.")''',
+'''        if context.isStoreUpdate || context.isTreeNBSelfUpdate {
+            debugLog("[UserCustomizationOperation] Update clicked; skipping customization modal.")''')], 'context.isStoreUpdate || context.isTreeNBSelfUpdate')
+
+patch(paths[5], [(
+r'''        if let overrideProfile = self.context.overrideProvisioningProfile {
+            self.debugLog("[FetchProvisioningProfiles] Using override provisioning profile '\(overrideProfile.name)' (\(overrideProfile.uuid)) for \(effectiveBundleId)")''',
+r'''        if let overrideProfile = self.context.overrideProvisioningProfile {
+            if self.context.isTreeNBSelfUpdate {
+                guard overrideProfile.bundleIdentifier == self.context.requiredFinalBundleIdentifier,
+                      overrideProfile.teamIdentifier == self.context.requiredTeamIdentifier else {
+                    throw OperationError.invalidParameters("TreeNB self-update provisioning profile identity mismatch.")
+                }
+            }
+            self.debugLog("[FetchProvisioningProfiles] Using override provisioning profile '\(overrideProfile.name)' (\(overrideProfile.uuid)) for \(effectiveBundleId)")'''), (
+r'''        let team = try await AuthManager.shared.getAuthenticatedTeam()
+        self.debugLog("[FetchProvisioningProfiles] Executing for app \(targetAppBundle.bundleIdentifier), targetBundleID: \(effectiveBundleId), team: \(team.identifier), useMainProfile: \(self.context.useMainProfile)")''',
+r'''        let team = try await AuthManager.shared.getAuthenticatedTeam()
+        if self.context.isTreeNBSelfUpdate {
+            guard team.identifier == self.context.requiredTeamIdentifier,
+                  let requiredBundleID = self.context.requiredFinalBundleIdentifier,
+                  effectiveBundleId == requiredBundleID else {
+                throw OperationError.invalidParameters("TreeNB self-update team or bundle identifier mismatch.")
+            }
+        }
+        self.debugLog("[FetchProvisioningProfiles] Executing for app \(targetAppBundle.bundleIdentifier), targetBundleID: \(effectiveBundleId), team: \(team.identifier), useMainProfile: \(self.context.useMainProfile)")'''), (
+'''        let parentID: String
+        if let preferredBundleID = await self.getPreferredBundleID(for: targetAppBundle, team: team) {
+            parentID = preferredBundleID
+        } else if self.context.appendTeamID {''',
+'''        let parentID: String
+        if let requiredBundleID = self.context.requiredFinalBundleIdentifier {
+            guard self.context.isTreeNBSelfUpdate,
+                  requiredBundleID == Bundle.Info.activeBundleIdentifier,
+                  team.identifier == self.context.requiredTeamIdentifier else {
+                throw OperationError.invalidParameters("TreeNB self-update identity lock rejected provisioning request.")
+            }
+            parentID = requiredBundleID
+        } else if let preferredBundleID = await self.getPreferredBundleID(for: targetAppBundle, team: team) {
+            parentID = preferredBundleID
+        } else if self.context.appendTeamID {''')], 'TreeNB self-update identity lock rejected')
+
+patch(paths[6], [(
+r'''        let team = try await AuthManager.shared.getAuthenticatedTeam()
+        guard
+            let appBundle = self.context.targetAppBundle,''',
+r'''        let team = try await AuthManager.shared.getAuthenticatedTeam()
+        if self.context.isTreeNBSelfUpdate {
+            guard team.identifier == self.context.requiredTeamIdentifier,
+                  self.context.targetBundleIdentifier == Bundle.Info.activeBundleIdentifier,
+                  profiles.values.allSatisfy({ ($0.bundleIdentifier == Bundle.Info.activeBundleIdentifier || $0.bundleIdentifier.hasPrefix(Bundle.Info.activeBundleIdentifier + ".")) && $0.teamIdentifier == team.identifier }) else {
+                throw OperationError.invalidParameters("TreeNB self-update signing identity mismatch.")
+            }
+        }
+        guard
+            let appBundle = self.context.targetAppBundle,'''), (
+r'''        guard let resignedAppBundle = ALTApplication(fileURL: resignedAppURL) else {
+            throw OperationError.invalidApp(reason: "Could not load resigned app bundle at '\(resignedAppURL.lastPathComponent)'")
+        }''',
+r'''        guard let resignedAppBundle = ALTApplication(fileURL: resignedAppURL) else {
+            throw OperationError.invalidApp(reason: "Could not load resigned app bundle at '\(resignedAppURL.lastPathComponent)'")
+        }
+        if self.context.isTreeNBSelfUpdate {
+            guard resignedAppBundle.bundleIdentifier == self.context.requiredFinalBundleIdentifier,
+                  resignedAppBundle.bundleIdentifier == Bundle.Info.activeBundleIdentifier else {
+                throw OperationError.invalidParameters("TreeNB self-update produced a different bundle identifier; installation aborted.")
+            }
+        }''')], 'TreeNB self-update produced a different bundle identifier')
+
+patch(paths[7], [(
+'''            let isSelfReinstall = !isDifferentSideStore &&
+                                   installedApp.storeApp?.bundleIdentifier.range(of: Bundle.Info.appbundleIdentifier) != nil''',
+'''            // TreeNB[C3]: a downloaded self-update has no storeApp; lock its installed identity.
+            let isSelfReinstall = !isDifferentSideStore &&
+                                   (self.context.isTreeNBSelfUpdate ||
+                                    resignedAppBundle.bundleIdentifier == Bundle.Info.activeBundleIdentifier ||
+                                    self.context.targetBundleIdentifier == Bundle.Info.appbundleIdentifier ||
+                                    installedApp.storeApp?.bundleIdentifier.range(of: Bundle.Info.appbundleIdentifier) != nil)''')], 'self.context.isTreeNBSelfUpdate ||')
+
+patch(paths[8], [(
+'''    private enum Row: Int, CaseIterable
+    {
+        case licenses
+        case repository
+    }''',
+'''    private enum Row: Int, CaseIterable
+    {
+        case update
+        case licenses
+        case repository
+    }'''), (
+'''        let position: ShellCardPosition = indexPath.row == 0 ? .top : .bottom
+        cell.configureCardBackground(position: position)
+
+        switch Row(rawValue: indexPath.row)
+        {
+        case .licenses:''',
+'''        let position: ShellCardPosition
+        if indexPath.row == 0 {
+            position = .top
+        } else if indexPath.row == Row.allCases.count - 1 {
+            position = .bottom
+        } else {
+            position = .middle
+        }
+        cell.configureCardBackground(position: position)
+
+        switch Row(rawValue: indexPath.row)
+        {
+        case .update:
+            cell.configure(
+                iconSystemName: "arrow.down.circle", iconTint: ShellTheme.accentColor,
+                title: "更新树 App")
+        case .licenses:'''), (
+'''        switch Row(rawValue: indexPath.row)
+        {
+        case .licenses:
+            navigationController?.pushViewController(ComponentLicensesViewController(), animated: true)''',
+'''        switch Row(rawValue: indexPath.row)
+        {
+        case .update:
+            let updateView = TNBAppUpdateView()
+            let hostingController = ShellHostingController(rootView: updateView)
+            if #available(iOS 15.0, *) {
+                hostingController.sheetPresentationController?.detents = [.large()]
+            }
+            present(hostingController, animated: true)
+        case .licenses:
+            navigationController?.pushViewController(ComponentLicensesViewController(), animated: true)''')], 'title: "更新树 App"')
+PYSELF
+ok "TreeNB 自更新身份锁已注入"
+
+# ---------------------------------------------------------------------------
 # C3. TreeNB 在线更新与配对状态补充
 # ---------------------------------------------------------------------------
 for source in TNBAppUpdate.swift TNBAppUpdateView.swift; do
   [ -f "$ROOT/Sources/Container/$source" ] \
     || { echo "FATAL[Update]: 缺少 $source" >&2; exit 3; }
 done
-grep -q 'showAppUpdate = true' "$TOOLBAR" \
-  || { echo "FATAL[Update]: 更新入口未进入右侧菜单" >&2; exit 3; }
-grep -q 'TNBAppUpdateView()' "$TOOLBAR" \
+grep -q 'case update' "$SSS/AltStore/Shell/AboutViewController.swift" \
+  || { echo "FATAL[Update]: 关于页缺少更新入口" >&2; exit 3; }
+grep -q 'TNBAppUpdateView()' "$SSS/AltStore/Shell/AboutViewController.swift" \
   || { echo "FATAL[Update]: 更新页面未挂载" >&2; exit 3; }
+if grep -q 'showAppUpdate' "$TOOLBAR"; then
+  echo "FATAL[Update]: 容器首页不应再保留 TreeNB 更新入口" >&2
+  exit 3
+fi
 
 PAIRING_MODEL="$SSS/SideStore/Views/Settings/Advanced/PairingFile/PairingFileManagementViewModel.swift"
 WIRELESS_SERVICE="$SSS/Dependencies/minimuxer/Sources/Services/WirelessPairService.swift"

@@ -21,7 +21,6 @@ struct ContainerRootView: View {
     @State private var showCertificate = false
     @State private var showAccountVault = false
     @State private var showDiagnostics = false
-    @State private var showAppUpdate = false
     @State private var showImportMenu = false
     @State private var showAPK = false
     @State private var showBootstrap = false
@@ -71,11 +70,6 @@ struct ContainerRootView: View {
                         }
                         #endif
                         SwiftUI.Button {
-                            showAppUpdate = true
-                        } label: {
-                            Label("检查 TreeNB 更新", systemImage: "arrow.down.circle")
-                        }
-                        SwiftUI.Button {
                             showWidgetSettings = true
                         } label: {
                             Label("小组件应用设置", systemImage: "star.fill")
@@ -118,11 +112,6 @@ struct ContainerRootView: View {
                     Task { await model.install(ipaURL: url) }
                 } onCancel: {
                     showImporter = false
-                }
-            }
-            .sheet(isPresented: $showAppUpdate) {
-                AdaptiveNavigation {
-                    TNBAppUpdateView()
                 }
             }
             .sheet(isPresented: $showWidgetSettings) {

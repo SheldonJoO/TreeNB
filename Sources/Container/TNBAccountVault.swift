@@ -22,8 +22,35 @@ import Security
 import UIKit
 import CoreData
 import CryptoKit
+import Crypto
+import CryptoExtras
 import CommonCrypto
 import SideSign
+
+enum TNBCertificateImport {
+    static func validate(_ p12Data: Data, password: String) throws {
+        let keyStore = try KeyStore(p12Data: p12Data, password: password)
+        guard !keyStore.privateKey.isEmpty else {
+            throw CertificateImportError.missingPrivateKey
+        }
+        let privateKey = try _RSA.Signing.PrivateKey(derRepresentation: keyStore.privateKey)
+        guard privateKey.publicKey.derRepresentation == keyStore.certificate.subjectPublicKeyInfoDER else {
+            throw CertificateImportError.keyMismatch
+        }
+    }
+}
+
+enum CertificateImportError: LocalizedError {
+    case missingPrivateKey
+    case keyMismatch
+
+    var errorDescription: String? {
+        switch self {
+        case .missingPrivateKey: return "p12 中缺少私钥。"
+        case .keyMismatch: return "p12 中的证书与私钥不匹配。"
+        }
+    }
+}
 
 // MARK: - 数据模型
 

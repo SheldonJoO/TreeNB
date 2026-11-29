@@ -492,6 +492,19 @@ if ! grep -q 'password ?: @""' "$ENGINE_SRC"; then
   echo "致命错误: 导入证书时未把空密码存成 @\"\"，上游会把它当 nil 触发 JIT 检查。" >&2
   exit 1
 fi
+if grep -q 'SecPKCS12Import' "$ENGINE_SRC"; then
+  echo "致命错误: JIT-less 证书校验仍依赖 SecPKCS12Import，会拒绝 CodeSignKit 生成的无 MAC p12。" >&2
+  exit 1
+fi
+if ! grep -q 'storeJITLessCertificate' "$ENGINE_SRC" || ! grep -q 'setObject:p12Data forKey:kTNBKeyCertData' "$ENGINE_SRC"; then
+  echo "致命错误: JIT-less 证书未按原始 p12 字节保存，可能破坏已导入证书。" >&2
+  exit 1
+fi
+if ! grep -q 'TNBCertificateImport.validate' Sources/Container/JITLessCertificateView.swift || \
+   ! grep -q 'TNBCertificateImport.validate' Sources/Container/BootstrapCenterView.swift; then
+  echo "致命错误: 证书导入入口缺少统一 p12 校验。" >&2
+  exit 1
+fi
 if ! grep -q 'TNBLastGuestLaunchError' "$ENGINE_SRC"; then
   echo "致命错误: guest 启动失败原因未透传到 UI，会退化为「点 App 无提示回落主界面」。" >&2
   exit 1

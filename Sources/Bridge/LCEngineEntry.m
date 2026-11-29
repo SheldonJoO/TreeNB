@@ -478,7 +478,7 @@ static BOOL TNBIsSafeAppDirectoryName(NSString *name) {
         return;
     }
 
-    if (![self importJITLessCertificate:p12 password:@""]) {
+    if (![self storeJITLessCertificate:p12 password:@""]) {
         NSLog(@"[TreeNB] 内置证书校验失败，保留现有证书");
         return;
     }
@@ -1290,26 +1290,8 @@ static NSString *const kTNBKeyCertDate = @"LCCertificateUpdateDate";
     return data.length > 0 && pass != nil;
 }
 
-+ (BOOL)importJITLessCertificate:(NSData *)p12Data password:(NSString *)password {
++ (BOOL)storeJITLessCertificate:(NSData *)p12Data password:(NSString *)password {
     if (p12Data.length == 0) { return NO; }
-
-    NSDictionary *options = @{(__bridge id)kSecImportExportPassphrase: password ?: @""};
-    CFArrayRef imported = NULL;
-    OSStatus status = SecPKCS12Import((__bridge CFDataRef)p12Data,
-                                      (__bridge CFDictionaryRef)options, &imported);
-    if (status != errSecSuccess || imported == NULL) {
-        if (imported) { CFRelease(imported); }
-        return NO;
-    }
-    NSArray *items = (__bridge_transfer NSArray *)imported;
-    BOOL hasIdentity = NO;
-    for (NSDictionary *item in items) {
-        if (item[(__bridge id)kSecImportItemIdentity] != nil) {
-            hasIdentity = YES;
-            break;
-        }
-    }
-    if (!hasIdentity) { return NO; }
 
     NSDate *now = [NSDate date];
     // ★ 空密码必须存成 @"\"（非 nil）：上游 LCSharedUtils certificatePassword 直接

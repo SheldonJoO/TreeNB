@@ -140,8 +140,15 @@ struct JITLessCertificateView: View {
             showMessage = true
             return
         }
-        guard LCEngineEntry.importJITLessCertificate(p12, password: pass) else {
-            message = "证书验证失败，原证书未改动。请确认 p12 数据和密码正确。"
+        do {
+            try TNBCertificateImport.validate(p12, password: pass)
+        } catch {
+            message = "证书验证失败，原证书未改动。\(error.localizedDescription)"
+            showMessage = true
+            return
+        }
+        guard LCEngineEntry.storeJITLessCertificate(p12, password: pass) else {
+            message = "证书保存失败，原证书未改动。"
             showMessage = true
             return
         }
@@ -158,10 +165,19 @@ struct JITLessCertificateView: View {
 
     private func commitImport() {
         guard let data = pendingP12 else { return }
-        guard LCEngineEntry.importJITLessCertificate(data, password: password) else {
+        do {
+            try TNBCertificateImport.validate(data, password: password)
+        } catch {
             pendingP12 = nil
             password = ""
-            message = "证书导入失败，原证书未改动；请确认数据与密码正确。"
+            message = "证书导入失败，原证书未改动。\(error.localizedDescription)"
+            showMessage = true
+            return
+        }
+        guard LCEngineEntry.storeJITLessCertificate(data, password: password) else {
+            pendingP12 = nil
+            password = ""
+            message = "证书保存失败，原证书未改动。"
             showMessage = true
             return
         }

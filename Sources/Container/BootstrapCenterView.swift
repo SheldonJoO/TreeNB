@@ -197,10 +197,19 @@ struct BootstrapCenterView: View {
             return
         }
 
-        stepText = "正在导入签名证书…"
-        guard LCEngineEntry.importJITLessCertificate(active.p12Data, password: active.password ?? "") else {
+        stepText = "正在验证签名证书…"
+        do {
+            try TNBCertificateImport.validate(active.p12Data, password: active.password ?? "")
+        } catch {
             isWorking = false
-            resultText = "证书验证失败，原证书未改动。请重新登录 Apple ID 或手动导入正确的 p12。"
+            resultText = "证书验证失败，原证书未改动。\(error.localizedDescription)"
+            showResult = true
+            return
+        }
+        stepText = "正在导入签名证书…"
+        guard LCEngineEntry.storeJITLessCertificate(active.p12Data, password: active.password ?? "") else {
+            isWorking = false
+            resultText = "证书保存失败，原证书未改动。"
             showResult = true
             return
         }

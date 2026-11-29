@@ -34,7 +34,7 @@ enum TNBAppUpdate {
             guard schemaVersion == 1, channel == "stable" else {
                 throw UpdateError.invalidManifest("更新服务协议或发布渠道不受支持")
             }
-            guard bundleIdentifier == Bundle.main.bundleIdentifier else {
+            guard bundleIdentifier == Bundle.Info.appbundleIdentifier else {
                 throw UpdateError.invalidManifest("更新包不属于当前 TreeNB")
             }
             guard installMode == "resign_and_install", packageType == "unsigned_ipa" else {
@@ -253,7 +253,7 @@ enum TNBAppUpdate {
                   let info = try PropertyListSerialization.propertyList(from: infoData, options: [], format: nil) as? [String: Any] else {
                 throw UpdateError.verification("Info.plist 无效")
             }
-            guard info["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier,
+            guard info["CFBundleIdentifier"] as? String == Bundle.Info.appbundleIdentifier,
                   info["CFBundleVersion"] as? String == release.build,
                   info["CFBundleShortVersionString"] as? String == release.systemVersion,
                   info["MinimumOSVersion"] as? String == release.minimumOSVersion,
@@ -428,7 +428,11 @@ final class TNBAppUpdateStore: ObservableObject {
             phase = .installing
             message = "校验通过，正在签名并安装 TreeNB…"
             let presenter = Self.presentingViewController()
-            let result = await TNBInstallEngine.shared.install(ipaURL: url, presentingViewController: presenter) { event in
+            let result = await TNBInstallEngine.shared.install(
+                ipaURL: url,
+                presentingViewController: presenter,
+                isTreeNBSelfUpdate: true
+            ) { event in
                 Task { @MainActor in
                     self.message = event.message
                     if let value = event.progress { self.progress = value }

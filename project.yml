@@ -95,6 +95,9 @@ packages:
   CodeSignKit:
     url: https://github.com/mahee96/CodeSignKit
     branch: main
+  swift-crypto:
+    url: https://github.com/apple/swift-crypto.git
+    exactVersion: 4.3.1
 
 # ---------- Targets ----------
 targets:
@@ -142,7 +145,7 @@ targets:
       path: config/TreeNB-Info.plist
       properties:
         CFBundleShortVersionString: "1.0.261129" # TNB_VERSION_STAMP
-        CFBundleVersion: "202611291438" # TNB_VERSION_STAMP
+        CFBundleVersion: "202611292035" # TNB_VERSION_STAMP
         CFBundleDisplayName: 树应用
         CFBundleIdentifier: com.openssai.app
         CFBundleURLTypes:
@@ -379,6 +382,8 @@ targets:
       # openSSS 原有的 SPM 依赖（主壳签名/续签/应用源全靠这些）
       - package: SideSign
         product: SideSign
+      - package: swift-crypto
+        product: CryptoExtras
       - package: minimuxer
         product: Minimuxer
       - package: MarkdownKit
@@ -700,6 +705,8 @@ targets:
     info:
       path: config/AltWidget-Info.plist
       properties:
+        CFBundleShortVersionString: "1.0.261129" # TNB_VERSION_STAMP
+        CFBundleVersion: "202611292035" # TNB_VERSION_STAMP
         CFBundleDisplayName: 树应用小组件
         CFBundleIdentifier: com.openssai.app.AltWidgetExtension
         NSExtension:

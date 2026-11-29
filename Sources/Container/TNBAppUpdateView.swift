@@ -22,7 +22,7 @@ struct TNBAppUpdateView: View {
                         }
                     }
                     actionButtons
-                    Text("更新将使用当前 Apple ID 证书和配对文件在本机重签安装；账号、证书、私钥和配对文件不会上传到 TreeNB 服务器。安装过程中 TreeNB 可能返回主屏幕，完成后请重新打开并核对构建号。")
+                    Text("更新会锁定当前 TreeNB 的 App 身份和开发团队，在本机重签后覆盖安装，不会新增另一个树 App。账号、证书、私钥和配对文件不会上传到 TreeNB 服务器。安装过程中 TreeNB 可能返回主屏幕，完成后请重新打开并核对构建号。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     if let lastChecked = model.lastChecked {
@@ -34,7 +34,7 @@ struct TNBAppUpdateView: View {
                 .padding()
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .navigationTitle("检查 TreeNB 更新")
+            .navigationTitle("更新树 App")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -114,7 +114,7 @@ struct TNBAppUpdateView: View {
                 SwiftUI.Button {
                     Task { await model.downloadAndInstall() }
                 } label: {
-                    Label("下载并安装更新", systemImage: "arrow.down.circle.fill")
+                    Label("下载并覆盖更新", systemImage: "arrow.down.circle.fill")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
