@@ -7,7 +7,7 @@
 #   2) 从发布站点下载 TreeNB IPA 与引导引擎（同站托管）
 #   3) 启动引导引擎 → 在 Minis 浏览器弹出本地网页 → 五步交互
 #
-# 说明（v1.4.6，签名前注册设备到开发者账号，修复 0xe8008015 安装失败）：
+# 说明（v1.4.7，公开测试版；签名前注册设备到开发者账号）：
 #   - 登录会自动轮换多个 anisette 服务器（国内可直连的优先），修复
 #     -22406 / -20970 这类伪装成"密码错误"的 anisette 服务故障。
 #   - Apple ID 密码 / 二次验证 → 真实登录 → 证书注册 → IPA 签名（isideload）。
@@ -20,14 +20,14 @@
 
 set -eu
 
-TNB_BOOTSTRAP_VERSION="1.4.6"
-EXPECT_IPA_SIZE="21012124"
-EXPECT_IPA_SHA="dd541f802aeac3c2e6c8681065353cab938371b63fc5b99de603f7d3b51ef518"
+TNB_BOOTSTRAP_VERSION="1.4.7"
+EXPECT_IPA_SIZE="21026725"
+EXPECT_IPA_SHA="326e891ef3d61f476d844925a34ae48de79c1e3fa1a57e123274a67a20463e21"
 EXPECT_ENGINE_SHA="6c1911dd4a1f62f799c5e2147fc34ab121817511b6444c043dc9ffdfd8d1044c"
 
-# IPA 地址：网页生成的命令会传入 1158 候选包的绝对地址。
+# IPA 地址：网页生成的命令会传入 1747 公开测试版包的绝对地址。
 SITE_IPA_URL="${1:-${TNB_IPA_URL:-}}"
-IPA_URL="${SITE_IPA_URL:-https://treenb.idoer.help/downloads/TreeNB-202611291158-unsigned.ipa}"
+IPA_URL="${SITE_IPA_URL:-https://treenb.idoer.help/downloads/TreeNB-202611291747-unsigned.ipa}"
 WORKDIR="${HOME}/.treenb-bootstrap"
 # 引擎地址：第 2 个参数（网页同站托管），其次环境变量。引擎是 aarch64 静态 ELF。
 SITE_ENGINE_URL="${2:-${TNB_ENGINE_URL:-}}"
@@ -74,9 +74,9 @@ fi
 mkdir -p "$WORKDIR"
 
 # ---- 步骤 2：下载 TreeNB IPA ----
-say "下载 TreeNB 1158 候选安装包…"
-IPA="$WORKDIR/TreeNB-202611291158-unsigned.ipa"
-IPA_TMP="$WORKDIR/.TreeNB-202611291158-unsigned.ipa.part"
+say "下载 TreeNB 1747 公开测试版安装包…"
+IPA="$WORKDIR/TreeNB-202611291747-unsigned.ipa"
+IPA_TMP="$WORKDIR/.TreeNB-202611291747-unsigned.ipa.part"
 if [ -f "$IPA" ] && [ "$(file_sha256 "$IPA")" = "$EXPECT_IPA_SHA" ]; then
   say "已有通过校验的 1158 安装包，跳过重复下载。"
 else
@@ -185,7 +185,7 @@ say "─────────────────────────
 say "TreeNB 引导引擎已在本机启动。"
 say "请在 Minis 自带浏览器打开终端打印的 127.0.0.1 地址，"
 say "五步流程（连接 → Apple ID → 签名 → 安装 → 交接）会显示在网页里。"
-say "当前 v1.4.6：网页内输入 Apple ID 密码 → 设备配对 → 注册设备 → 签名 → 安装。"
+say "当前 v1.4.7：网页内输入 Apple ID 密码 → 设备配对 → 注册设备 → 签名 → 安装。"
 say "配对时会弹播放器放静音，千万别关；6 位码会弹通知，去 设置 → 开发者模式 → Pair with TreeNB 输入。"
 say "需 Open Minis 1.16+ 与 LocalDevVPN 已连接；配对时播放器保持开启即可。"
 say "IPA 已下载到：${IPA}"
