@@ -3761,17 +3761,33 @@ r'''        let team = try await AuthManager.shared.getAuthenticatedTeam()
 patch(paths[6], [(
 r'''        let team = try await AuthManager.shared.getAuthenticatedTeam()
         guard
-            let appBundle = self.context.targetAppBundle,''',
+            let appBundle = self.context.targetAppBundle,
+            let profiles = self.context.provisioningProfiles,
+            let certificate = self.context.targetSigningCertificate
+        else {
+            throw OperationError.invalidParameters("ResignAppOperation.main: " +
+                                                   "self.context.targetAppBundle or " +
+                                                   "self.context.provisioningProfiles or " +
+                                                   "self.context.targetSigningCertificate is nil")
+        }''',
 r'''        let team = try await AuthManager.shared.getAuthenticatedTeam()
+        guard
+            let appBundle = self.context.targetAppBundle,
+            let profiles = self.context.provisioningProfiles,
+            let certificate = self.context.targetSigningCertificate
+        else {
+            throw OperationError.invalidParameters("ResignAppOperation.main: " +
+                                                   "self.context.targetAppBundle or " +
+                                                   "self.context.provisioningProfiles or " +
+                                                   "self.context.targetSigningCertificate is nil")
+        }
         if self.context.isTreeNBSelfUpdate {
             guard team.identifier == self.context.requiredTeamIdentifier,
                   self.context.targetBundleIdentifier == Bundle.Info.activeBundleIdentifier,
                   profiles.values.allSatisfy({ ($0.bundleIdentifier == Bundle.Info.activeBundleIdentifier || $0.bundleIdentifier.hasPrefix(Bundle.Info.activeBundleIdentifier + ".")) && $0.teamIdentifier == team.identifier }) else {
                 throw OperationError.invalidParameters("TreeNB self-update signing identity mismatch.")
             }
-        }
-        guard
-            let appBundle = self.context.targetAppBundle,'''), (
+        }'''), (
 r'''        guard let resignedAppBundle = ALTApplication(fileURL: resignedAppURL) else {
             throw OperationError.invalidApp(reason: "Could not load resigned app bundle at '\(resignedAppURL.lastPathComponent)'")
         }''',
