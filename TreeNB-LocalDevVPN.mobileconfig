@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>ConsentText</key>
+	<dict>
+		<key>default</key>
+		<string>此描述文件只配置已安装的 LocalDevVPN 隧道，不包含 VPN 代码，也不接收 Apple ID、证书或配对文件。安装后仍需在系统 VPN 设置中允许此配置；真机连接行为待验证。</string>
+	</dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>PayloadDisplayName</key>
+			<string>TreeNB LocalDevVPN</string>
+			<key>PayloadIdentifier</key>
+			<string>com.treenb.localdevvpn.profile.755ffee9-7d34-465e-b046-5941f1cb0c84</string>
+			<key>PayloadOrganization</key>
+			<string>TreeNB</string>
+			<key>PayloadType</key>
+			<string>com.apple.vpn.managed</string>
+			<key>PayloadUUID</key>
+			<string>755FFEE9-7D34-465E-B046-5941F1CB0C84</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>UserDefinedName</key>
+			<string>TreeNB LocalDevVPN</string>
+			<key>VPNType</key>
+			<string>VPN</string>
+			<key>VPNSubType</key>
+			<string>com.jkcoxson.LocalDevVPN</string>
+			<key>VPN</key>
+			<dict>
+				<key>AuthenticationMethod</key>
+				<string>Password</string>
+				<key>RemoteAddress</key>
+				<string>TreeNB Local Network Tunnel</string>
+				<key>ProviderBundleIdentifier</key>
+				<string>com.jkcoxson.LocalDevVPN.TunnelProv</string>
+				<key>ProviderType</key>
+				<string>packet-tunnel</string>
+			</dict>
+		</dict>
+	</array>
+	<key>PayloadDescription</key>
+	<string>TreeNB 的自有 VPN 配置入口：引用设备上已安装并获授权的 LocalDevVPN Packet Tunnel Provider。不会安装、修改或重新签名 LocalDevVPN。</string>
+	<key>PayloadDisplayName</key>
+	<string>TreeNB LocalDevVPN（实验）</string>
+	<key>PayloadIdentifier</key>
+	<string>com.treenb.localdevvpn</string>
+	<key>PayloadOrganization</key>
+	<string>TreeNB</string>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>C5B9B07D-8E8D-41C2-9A3C-BE5DB57D144D</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>

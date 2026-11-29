@@ -43,7 +43,7 @@
       <a href="#paths">选择路径</a>
       <a href="help/pairing-file/index.html">使用帮助</a>
       <a href="help/errors/index.html">错误排查</a>
-      <a href="#sideinstaller">SideInstaller 新入口</a>
+      <a href="#profile">TreeNB 配置入口</a>
       <a href="https://github.com/SheldonJoO/TreeNB/releases/tag/v1.4.6">1.4.6 发行页</a>
     </nav>
   </header>
@@ -67,38 +67,30 @@
       </div>
     </section>
 
-    <section class="section" id="sideinstaller" aria-labelledby="sideinstaller-title">
+    <section class="section" id="profile" aria-labelledby="profile-title">
       <div class="section-head">
-        <div><p class="eyebrow">ADD / 2026-11-29 · SIDEINSTALLER</p><h2 id="sideinstaller-title">追加：用 SideInstaller 安装新候选包</h2></div>
-        <p>原有 1307、Open Minis 命令和配对文件说明全部保留在下方。这里新增 SideInstaller 2.2+ 的自定义 IPA 入口。</p>
+        <div><p class="eyebrow">ADD / 2026-11-29 · TREENB PROFILE</p><h2 id="profile-title">追加：TreeNB 配置文件与新候选包</h2></div>
+        <p>原有 1307、291023、Open Minis 命令和配对文件说明全部保留。这里新增 TreeNB 自有 VPN 描述文件、LocalDevVPN 快捷连接和最新候选包。</p>
       </div>
-      <div class="status-strip" role="status"><span class="prompt">NEW&gt;</span><span id="sideinstaller-status">正在确认 SideInstaller 与系统版本的对应关系…</span></div>
       <div class="grid two">
         <article class="card">
-          <p class="kicker">STEP 1 / 先装工具</p>
-          <h3>从 SideInstaller 官方渠道安装</h3>
-          <p>SideInstaller 2.2+ 支持直接导入自定义 IPA。请只使用官方网页或官方仓库，不要安装来源不明的重签名副本。</p>
-          <div class="actions"><a class="btn secondary" href="https://sideinstaller.net/install.html" target="_blank" rel="noopener noreferrer">打开官方安装页</a><a class="btn secondary small" href="https://github.com/FrizzleM/SideInstaller" target="_blank" rel="noopener noreferrer">官方仓库</a></div>
+          <p class="kicker">STEP 1 / 下载候选</p>
+          <h3>202611291158 候选包 · 非 stable</h3>
+          <p>Xcode 26 构建成功。此包加入 App 内在线更新客户端，并包含 TreeNB 配对帮助、无线配对名称与 Lockdown 非阻断提示的修改；真机验收仍待完成。</p>
+          <div class="path-meta">v1.4.6 · 21,012,124 字节 · iOS 15.0+</div>
+          <div class="actions"><a class="btn" href="downloads/TreeNB-202611291158-unsigned.ipa" download>下载 1158 候选 IPA</a></div>
+          <p><a href="downloads/TreeNB-202611291023-unsigned.ipa" download>历史 1023 候选</a> · <a href="downloads/TreeNB-202611281307-unsigned.ipa" download>正式 1307</a></p>
         </article>
-        <article class="card">
-          <p class="kicker">STEP 2 / 导入 TreeNB</p>
-          <h3>202611291023 候选包 · 非 stable</h3>
-          <p>这是本次新构建的 unsigned IPA，最低支持 iOS 15.0。它没有替换正式更新清单中的 1307，也没有被标记为稳定版。</p>
-          <div class="path-meta">v1.4.6 · 20,955,134 字节 · iOS 15.0+</div>
-          <div class="actions"><a class="btn" id="sideinstaller-install" href="https://sideinstaller.net/install.html">用 SideInstaller 安装</a><a class="btn secondary small" id="sideinstaller-web" href="https://sideinstaller.net/install.html" target="_blank" rel="noopener noreferrer">没有自动跳转？</a></div>
-          <p><a href="downloads/TreeNB-202611291023-unsigned.ipa" download>直接下载候选 IPA</a> · <a href="downloads/TreeNB-202611281307-unsigned.ipa" download>正式 1307 IPA</a></p>
+        <article class="card" id="vpn-profile">
+          <p class="kicker">STEP 2 / 配置文件方式</p>
+          <h3>TreeNB LocalDevVPN 描述文件 · 实验</h3>
+          <p>先安装并打开一次 LocalDevVPN，再安装本描述文件。它引用已安装的 <code>com.jkcoxson.LocalDevVPN.TunnelProv</code>，不会内置隧道代码；系统首次仍会要求允许 VPN。</p>
+          <div class="actions"><a class="btn" href="TreeNB-LocalDevVPN.mobileconfig">安装 TreeNB VPN 描述文件</a><a class="btn secondary small" href="localdevvpn://enable">一键连接 LocalDevVPN</a></div>
+          <p><a href="https://apps.apple.com/hk/app/localdevvpn/id6755608044" target="_blank" rel="noopener noreferrer">安装 LocalDevVPN</a> · 若深链无反应，请在 LocalDevVPN App 内手动开启。</p>
+          <p class="path-meta">描述文件 SHA256：<code>90d05ce2c10ad329e0cc1153b8ed51a83765f076063795ca6b175f0b202b4bea</code></p>
         </article>
       </div>
-      <div class="table-wrap"><table>
-        <thead><tr><th>你的系统</th><th>SideInstaller 路径</th><th>电脑是否必需</th></tr></thead>
-        <tbody>
-          <tr><td>iOS 27+</td><td>SideInstaller 可在设备端完成配对</td><td>工具准备好后不需要</td></tr>
-          <tr><td>iOS 26.4–26.7</td><td>需要一次远程配对文件</td><td>首次生成时需要</td></tr>
-          <tr><td>iOS 17.4–26.3，包括 iOS 18</td><td>需要一次本地配对文件</td><td>首次生成时需要</td></tr>
-          <tr><td>iOS 17.4 以下</td><td>SideInstaller 不支持</td><td>继续使用下方已有路径</td></tr>
-        </tbody>
-      </table></div>
-      <div class="notice"><strong>iOS 18+ 不等于全程免电脑。</strong>iOS 18 仍需要先用电脑生成一次配对文件；只有 iOS 27+ 在 SideInstaller 可用后才能全程在设备上完成。当前 202611291023 候选包<strong>尚未包含 App 内更新客户端</strong>，下一版补齐后再出新包。候选包 SHA256：<code>e4a07020723532c4cb79c60bc48612386587d8118796f10c36ba3a457402f4f6</code></div>
+      <div class="notice"><strong>配置文件的边界。</strong>TreeNB 只提供自己的 VPN 描述文件，用于配置设备上已存在、已获系统授权的 LocalDevVPN Packet Tunnel Provider；它不包含隧道实现，也不能凭空生成 LocalDevVPN。1158 候选包 SHA256：<code>dd541f802aeac3c2e6c8681065353cab938371b63fc5b99de603f7d3b51ef518</code>；正式更新清单仍保持 1307，1023 与 1158 都是显式选择的候选包。</div>
     </section>
 
     <section class="section" id="paths" aria-labelledby="paths-title">
@@ -228,7 +220,7 @@
       <div class="section-head"><div><p class="eyebrow">04 / 说清楚边界</p><h2 id="trust-title">能做什么，和还不能做什么</h2></div><p>不把计划写成功能，也不把 Apple 的平台限制包装成“无限可能”。</p></div>
       <div class="grid two">
         <article class="card"><p class="kicker">1.4.6 / 已发布</p><h3>本轮稳定性重点</h3><ul><li>修复侧载描述文件安装时的错误对象生命周期崩溃。</li><li>修复切换 Apple ID 后已保存证书被清空导致的错误码 8。</li><li>多账号凭据、团队、证书和 anisette 状态独立持久化。</li><li>新增 guest 独立错误日志、内置排查和邮件反馈。</li></ul></article>
-        <article class="card"><p class="kicker">后续版本 / 进行中</p><h3>正在补齐的体验</h3><ul><li>App 内在线更新客户端；当前只有服务端清单。</li><li>树应用冷启动闪屏的方案已记录，尚未宣称修复。</li><li>系统开发者模式配对设备列表不显示 TreeNB 名称，已记录修复。</li><li>Lockdown 可选配对文件提示会调整为非阻断状态。</li></ul></article>
+        <article class="card"><p class="kicker">1158 候选 / 待真机验收</p><h3>已加入下一版的修改</h3><ul><li>App 内在线更新客户端：校验、确认下载、本机重签安装。</li><li>配对帮助改用 TreeNB 自有页面，无线配对 TXT 增加 TreeNB 品牌。</li><li>Lockdown 可选文件缺失时优先显示当前协议，不再标成红色阻断。</li><li>树应用冷启动闪屏仍按设计文档推进，不宣称已修复。</li></ul></article>
       </div>
     </section>
 

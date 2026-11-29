@@ -85,38 +85,6 @@
     status.textContent = text;
   }
 
-  var sideinstallerStatus = document.getElementById('sideinstaller-status');
-  var sideinstallerInstall = document.getElementById('sideinstaller-install');
-  var sideinstallerWeb = document.getElementById('sideinstaller-web');
-  if (sideinstallerStatus) {
-    var isIOSDevice = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    var sideinstallerMatch = navigator.userAgent.match(/OS (\d+)[._](\d+)/);
-    var sideinstallerText;
-    if (!isIOSDevice) {
-      sideinstallerText = '请在 iPhone 或 iPad 上打开本页，再使用 SideInstaller 导入候选 IPA。';
-    } else if (sideinstallerMatch) {
-      var major = Number(sideinstallerMatch[1]);
-      var minor = Number(sideinstallerMatch[2]);
-      if (major >= 27) {
-        sideinstallerText = '检测到 iOS ' + major + '：SideInstaller 可在设备端完成配对；安装工具后不需要电脑。';
-      } else if (major === 26 && minor >= 4) {
-        sideinstallerText = '检测到 iOS 26.' + minor + '：需要先用电脑准备一次远程配对文件。';
-      } else if (major > 17 || (major === 17 && minor >= 4)) {
-        sideinstallerText = '检测到 iOS ' + major + (major === 17 ? '.' + minor : '') + '：可导入候选包，但首次配对文件仍需电脑。';
-      } else {
-        sideinstallerText = '检测到 iOS ' + major + '.' + minor + '：低于 SideInstaller 的 iOS 17.4 最低要求，请使用下方原有路径。';
-      }
-    } else {
-      sideinstallerText = '无法确认 iOS 版本：可先下载候选 IPA；是否免电脑请查看下方系统对应表。';
-    }
-    sideinstallerStatus.textContent = sideinstallerText;
-    if (sideinstallerInstall && sideinstallerWeb && isIOSDevice) {
-      var ipaUrl = new URL('downloads/TreeNB-202611291023-unsigned.ipa', location.href).href;
-      sideinstallerInstall.href = 'sideinstaller://install?url=' + encodeURIComponent(ipaUrl);
-      sideinstallerWeb.href = 'https://sideinstaller.net/open.html?url=' + encodeURIComponent(ipaUrl);
-    }
-  }
-
   var search = document.getElementById('error-search');
   var resultCount = document.getElementById('result-count');
   var empty = document.getElementById('search-empty');
