@@ -35,7 +35,7 @@
       <p class="eyebrow">TREE NB HELP // PAIRING &amp; USAGE</p>
       <h1>配对文件与<span>使用帮助</span></h1>
       <p class="lede">从第一次配对、免电脑安装，到 Apple ID 多账号、证书复用、JIT 和常见错误，全部放在 TreeNB 自己的说明里。</p>
-      <div class="meta-row"><span class="tag">适用于 TreeNB v1.4.6 / 1307</span><span class="tag">中文优先</span><span class="tag">不收集凭据</span><span class="tag">更新于 2026-11-29</span></div>
+      <div class="meta-row"><span class="tag">正式版 v1.4.6 / 1307</span><span class="tag">1158 候选说明</span><span class="tag">中文优先</span><span class="tag">不收集凭据</span><span class="tag">更新于 2026-11-29</span></div>
       <div class="actions"><a class="btn" href="../../#install">返回安装工作台</a><a class="btn secondary" href="../errors/index.html">搜索错误码</a></div>
     </section>
 
@@ -43,7 +43,7 @@
       <aside class="toc" aria-label="帮助目录">
         <b>目录 / INDEX</b>
         <nav>
-          <a href="#what">1. 配对文件是什么</a><a href="#choose">2. 选择安装路径</a><a href="#replace">3. 电脑更新配对</a><a href="#import">4. 导入 TreeNB</a><a href="#accounts">5. Apple ID 与证书</a><a href="#jit">6. 树应用与 JIT</a><a href="#update">7. 更新与限制</a><a href="#faq">8. 常见问题</a><a href="#feedback">9. 反馈与隐私</a>
+          <a href="#what">1. 配对文件是什么</a><a href="#choose">2. 选择安装路径</a><a href="#replace">3. 电脑安装与更新配对</a><a href="#import">4. 导入 TreeNB</a><a href="#accounts">5. Apple ID 与证书</a><a href="#jit">6. 树应用与 JIT</a><a href="#update">7. 更新与限制</a><a href="#faq">8. 常见问题</a><a href="#feedback">9. 反馈与隐私</a>
         </nav>
       </aside>
 
@@ -70,6 +70,7 @@
             <thead><tr><th>你的情况</th><th>推荐路径</th><th>是否需要电脑</th></tr></thead>
             <tbody>
               <tr><td>iOS 27+，已安装 Open Minis</td><td>Open Minis + LocalDevVPN + 本地网页签名</td><td>不需要</td></tr>
+              <tr><td>已安装 LocalDevVPN</td><td>安装 TreeNB VPN 描述文件，再用 LocalDevVPN 深链连接</td><td>不需要；实验入口待真机验证</td></tr>
               <tr><td>iOS 26 及以下，或还没有有效配对文件</td><td>用电脑和 iloader 生成 / 放置配对文件，再导入 TreeNB</td><td>首次配对需要</td></tr>
               <tr><td>已经有可用配对文件</td><td>直接导入 TreeNB，或继续使用现有侧载环境</td><td>不需要</td></tr>
               <tr><td>已有电脑侧载使用的证书</td><td>原样导入对应 p12，两条签名路径同时保留</td><td>导入本身不需要</td></tr>
@@ -85,20 +86,25 @@
             <li><b>保持运行：</b>配对期间保持 Open Minis 在前台，不要关闭静音播放器。</li>
           </ol>
           <p>详细操作和下载入口见 <a href="../../#install">安装工作台</a>。</p>
-          <h3>追加：SideInstaller 2.2+ 自定义 IPA</h3>
-          <p>原有 Open Minis 与电脑配对步骤保持不变。新增路径使用 SideInstaller 的 Custom IPA 功能导入 <code>TreeNB-202611291023-unsigned.ipa</code>；该文件是候选包，没有替换正式更新清单中的 1307，也尚未包含 App 内更新客户端。</p>
+          <h3>追加：TreeNB 新候选包</h3>
+          <p>安装工作台的 Open Minis 命令现在固定使用 <code>TreeNB-202611291158-unsigned.ipa</code> 候选包，并显示下载进度、超时与断点续传状态；直接下载入口仍在 <a href="../../#profile">TreeNB 配置入口</a>。该文件包含 App 内更新客户端，但没有替换正式更新清单中的 1307。历史 202611291023 候选包仍保留在安装页。</p>
           <ol class="steps">
-            <li><b>安装官方 SideInstaller。</b>只从 <a href="https://sideinstaller.net/install.html">sideinstaller.net</a> 或 <a href="https://github.com/FrizzleM/SideInstaller">官方仓库</a> 获取，避免重签名副本。</li>
-            <li><b>判断系统路径。</b>iOS 27+ 可设备端配对；iOS 26.4–26.7 需要一次远程配对文件；iOS 17.4–26.3（包括 iOS 18）需要一次电脑生成的配对文件。</li>
-            <li><b>导入 TreeNB。</b>在 iPhone 打开 <a href="../../#sideinstaller">新增安装入口</a>，点击“用 SideInstaller 安装”；若未自动跳转，使用 HTTPS 备用入口或先在 SideInstaller 中选择 Install IPA from URL。</li>
-            <li><b>核对文件。</b>候选包大小为 20,955,134 字节，SHA256 为 <code>e4a07020723532c4cb79c60bc48612386587d8118796f10c36ba3a457402f4f6</code>。</li>
+            <li><b>下载候选包。</b>在 iPhone 打开 <a href="../../#profile">TreeNB 配置入口</a>，下载 1158 候选 IPA。</li>
+            <li><b>核对文件。</b>1158 候选包大小为 21,012,124 字节，SHA256 为 <code>dd541f802aeac3c2e6c8681065353cab938371b63fc5b99de603f7d3b51ef518</code>。</li>
+            <li><b>选择安装方式。</b>使用你现有的侧载工具导入该 IPA；首次配对是否需要电脑，仍按系统版本与配对文件状态判断。</li>
           </ol>
-          <div class="notice"><strong>iOS 18+ 仍可能需要电脑。</strong>SideInstaller 支持的最低系统是 iOS 17.4；iOS 18 首次配对仍需电脑。低于 iOS 17.4 时请继续使用本页原有路径。</div>
+          <h3>TreeNB VPN 配置文件</h3>
+          <ul>
+            <li><b>TreeNB VPN：</b><a href="../../TreeNB-LocalDevVPN.mobileconfig">TreeNB LocalDevVPN 描述文件</a>引用已安装的 LocalDevVPN Packet Tunnel Provider。先安装并打开一次 LocalDevVPN，再安装描述文件，并在系统首次提示时允许 VPN。</li>
+            <li><b>连接：</b>使用 <a href="localdevvpn://enable">localdevvpn://enable</a> 快捷连接；无反应时打开 LocalDevVPN 手动开启。该入口尚待真机验证，失败不会删除现有配对文件或证书。</li>
+            <li><b>边界：</b>这是 TreeNB 自己的 VPN 配置入口，不包含隧道实现，也不会安装或修改 LocalDevVPN。</li>
+          </ul>
         </section>
 
         <section class="doc-section" id="replace">
-          <h2>3. 用电脑更新配对文件</h2>
-          <p>以下步骤翻译并改编自 SideStore 配对文件说明，并补上 TreeNB 的导入路径。核心操作是在电脑上用 iloader 重新放置配对文件。</p>
+          <h2>3. 用电脑安装与更新配对文件</h2>
+          <p>尚未安装 TreeNB 时，先在电脑用 iloader 的 <code>Import IPA</code> 导入 TreeNB IPA 并完成签名安装，信任开发者证书后再处理配对；完整步骤见<a href="../../#computer-install">安装页的电脑安装说明</a>。以下步骤用于重新放置配对文件。</p>
+          <p>配对文件步骤翻译并改编自 SideStore 配对文件说明，并补上 TreeNB 的导入路径。核心操作是在电脑上用 iloader 重新放置配对文件。</p>
           <ol class="steps">
             <li><b>准备 iloader。</b>在电脑安装并打开 iloader；提示更新时先更新。</li>
             <li><b>连接设备。</b>优先使用 USB 数据线；无线连接稳定性通常不如 USB。</li>
@@ -117,7 +123,7 @@
           <p>选择有效的 <code>.mobiledevicepairing</code>。导入成功后，回到“设备”页确认状态，并尝试读取设备信息或继续签名。</p>
           <div class="ok"><b>成功标准：</b>TreeNB 内设备状态正常，能读取设备信息并继续签名 / 安装。系统开发者模式里的名称只是辅助信息。</div>
           <h3>已知显示问题</h3>
-          <p>目前有用户反馈：配对完成后，系统「开发者模式 → 配对设备」列表里没有显示 TreeNB 名称。该问题已记录到下一版本修复；修复前请以 TreeNB 内设备状态和实际安装结果为准。</p>
+          <p>有用户反馈：配对完成后，系统「开发者模式 → 配对设备」列表里没有显示 TreeNB 名称。1158 候选包已加入无线配对 TXT 品牌修改，但系统列表是否显示仍需真机验证；验证前请以 TreeNB 内设备状态和实际安装结果为准。</p>
           <h3>不要把完整配对文件发给我们</h3>
           <p>反馈时可以描述错误阶段、错误码和日志，但不要附完整配对文件、UDID、p12、私钥、Token 或 anisette 数据。详见 <a href="../privacy/index.html">隐私与安全反馈</a>。</p>
         </section>
@@ -164,8 +170,8 @@
           <ul>
             <li>正式更新清单：<a href="../../updates/latest.json">TreeNB latest.json</a></li>
             <li>1307 已发布服务端清单和 unsigned IPA，但<b>不包含 App 内更新客户端</b>。</li>
-            <li>下一版客户端计划校验版本、字节数和 SHA256，再使用当前账号既有证书在本机重签安装。</li>
-            <li>更新安装需要用户确认，不会静默执行。</li>
+            <li>1158 候选包已加入客户端：校验版本、字节数和 SHA256，再使用当前账号既有证书在本机重签安装；正式清单仍指向 1307。</li>
+            <li>候选包不会自动成为稳定版，更新安装需要用户确认，不会静默执行。</li>
             <li>TreeNB 发布站不接收 Apple ID、证书、私钥、UDID、完整配对文件或 anisette 数据。</li>
           </ul>
           <h3>已知平台限制</h3>
@@ -178,12 +184,12 @@
             <thead><tr><th>问题</th><th>处理方法</th></tr></thead>
             <tbody>
               <tr><td>提示“未配对”</td><td>导入有效配对文件；刚改过锁屏密码或还原设备时重新生成。</td></tr>
-              <tr><td>系统配对设备列表没有 TreeNB</td><td>已知下一版问题；先看 TreeNB 内状态和实际安装结果。</td></tr>
+              <tr><td>系统配对设备列表没有 TreeNB</td><td>1158 候选包已加入 TXT 品牌修改，仍待真机验证；先看 TreeNB 内状态和实际安装结果。</td></tr>
               <tr><td>Active certificate is missing.</td><td>检查当前账号团队证书；必要时导入该账号 p12。</td></tr>
               <tr><td>证书已满</td><td>不会自动吊销；由你选择要处理的证书。</td></tr>
               <tr><td>免电脑安装卡住</td><td>检查 Open Minis 1.16+、LocalDevVPN、前台运行和静音播放器。</td></tr>
               <tr><td>配对码无效</td><td>确认使用 TreeNB 的 6 位配对码，不是短信验证码。</td></tr>
-              <tr><td>App 内没有更新按钮</td><td>1307 只有服务端清单，客户端尚未实现。</td></tr>
+              <tr><td>App 内没有更新按钮</td><td>1307 只有服务端清单；1158 候选包已加入客户端，可从安装页显式选择。</td></tr>
               <tr><td>错误码也是 8，为什么处理不同</td><td>先看错误域：TreeNB.OperationError 8 是侧载证书；LCEngineErrorDomain 8 是 guest 重签。</td></tr>
             </tbody>
           </table></div>

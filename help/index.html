@@ -43,7 +43,7 @@
       <article class="card path-card"><p class="kicker">02 / ERRORS</p><h3>可搜索的错误对照</h3><p>按错误码或报错原文查找原因与处理顺序，区分 OperationError 8、LCEngine 8、9120 和签名无效。</p><a class="btn secondary small" href="errors/index.html">搜索错误指南 →</a></article>
       <article class="card path-card"><p class="kicker">03 / ACCOUNTS</p><h3>Apple ID、团队与证书</h3><p>多账号独立保存和切换、电脑证书原样复用、手机独立签名，以及证书已满时的用户确认边界。</p><a class="btn secondary small" href="pairing-file/index.html#accounts">查看账号说明 →</a></article>
       <article class="card path-card"><p class="kicker">04 / GUEST</p><h3>树应用、JIT 与启动日志</h3><p>先分清 guest 启动失败还是侧载安装失败。代码签名、TweakLoader、JIT 与冷启动都有对应检查项。</p><a class="btn secondary small" href="pairing-file/index.html#jit">查看树应用说明 →</a></article>
-      <article class="card path-card"><p class="kicker">ADD / SIDEINSTALLER</p><h3>追加：SideInstaller 自定义 IPA 入口</h3><p>SideInstaller 2.2+ 可导入 202611291023 候选包。iOS 27+ 可设备端配对；iOS 18 和 iOS 26.4–26.7 仍需电脑首次准备配对文件。</p><a class="btn secondary small" href="../#sideinstaller">打开新增安装入口 →</a></article>
+      <article class="card path-card"><p class="kicker">ADD / PROFILE + CANDIDATE</p><h3>TreeNB VPN 描述文件与新候选包</h3><p>追加 202611291158 候选包和 TreeNB LocalDevVPN 描述文件。配置文件只引用已安装的 Provider；LocalDevVPN 仍需先安装并由系统授权。</p><a class="btn secondary small" href="../#profile">打开 TreeNB 配置入口 →</a></article>
     </div>
 
     <section class="section" aria-labelledby="triage-title">
@@ -57,7 +57,7 @@
           <tr><td>提示 9120</td><td>Apple 免费账号 App ID 限额</td><td><a href="errors/index.html#appid-limit-9120">限额说明</a></td></tr>
           <tr><td>树应用打开后闪回</td><td>guest 日志、JIT / JIT-less、签名状态</td><td><a href="errors/index.html#guest-code-signature">guest 排查</a></td></tr>
           <tr><td>主包闪退或 EXC_BAD_ACCESS</td><td>系统 .ips、侧载日志、guest 日志</td><td><a href="errors/index.html#sigsegv">崩溃反馈</a></td></tr>
-          <tr><td>想用 SideInstaller 安装新候选包</td><td>官方 SideInstaller 2.2+、系统版本、配对文件</td><td><a href="../#sideinstaller">新增安装入口</a></td></tr>
+          <tr><td>想安装候选包或配置 VPN</td><td>候选包校验、LocalDevVPN、系统授权、配对文件</td><td><a href="../#profile">TreeNB 配置入口</a></td></tr>
         </tbody>
       </table></div>
     </section>

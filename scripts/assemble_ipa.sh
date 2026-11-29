@@ -34,9 +34,9 @@ if [ ! -f "$IDEF_LIB" ]; then
   echo "请确认 CI/本地已跑 scripts/build_idevice.sh。" >&2
   exit 1
 fi
-for locsym in location_simulation_new location_simulation_set location_simulation_clear location_simulation_free; do
+for locsym in location_simulation_new location_simulation_set location_simulation_clear location_simulation_free pairable_host_prepare_with_file; do
   if [ "$(nm -gU "$IDEF_LIB" 2>/dev/null | grep -c "_${locsym}$")" -eq 0 ]; then
-    echo "致命错误: 自编译 IDevice 缺定位符号 _${locsym}，虚拟定位不会生效。" >&2
+    echo "致命错误: 自编译 IDevice 缺必需符号 _${locsym}，定位或 RemoteRP 持久身份不会生效。" >&2
     exit 1
   fi
 done
@@ -44,7 +44,7 @@ if [ -f "upstream/openSSS/AltStore/TreeNB/location_simulation_stubs.c" ]; then
   echo "致命错误: 定位假桩 location_simulation_stubs.c 被编入，与真符号冲突。" >&2
   exit 1
 fi
-echo "  虚拟定位真修复校验通过（自编译四符号齐全 + 无假桩）"
+echo "  虚拟定位与 RemoteRP 持久身份校验通过（自编译符号齐全 + 无假桩）"
 
 # IPA 文档类型：UIDocumentPicker 按 com.apple.itunes.ipa 过滤，缺声明则选不了 .ipa 文件。
 IPA_DECL=$(/usr/libexec/PlistBuddy -c "Print :UTImportedTypeDeclarations" "$APP/Info.plist" 2>/dev/null || true)
@@ -606,7 +606,70 @@ grep -q 'var certificates: \[TNBCertificateRecord\]?' "$VAULT_SRC" || {
 grep -q 'case missingCredentials' "$VAULT_SRC" || {
   echo "致命错误: 保险库缺少无凭据账号保护，切换会写入半成品状态。" >&2; exit 1;
 }
+B1U2_KEYCHAIN="upstream/openSSS/AltStore/Core/Components/Keychain.swift"
+B1U2_MANAGER="upstream/openSSS/SideStore/Core/Certificates/CertificateManager.swift"
+B1U2_VM="upstream/openSSS/SideStore/Views/Settings/Advanced/Certificates/CertificatesViewModel.swift"
+B1U2_ROW="upstream/openSSS/SideStore/Views/Settings/Advanced/Certificates/CertificateRowView.swift"
+B1U2_ACTIVE="upstream/openSSS/SideStore/Views/Settings/Advanced/Certificates/ActiveCertSectionView.swift"
+B1U2_LIST="upstream/openSSS/SideStore/Views/Settings/Advanced/Certificates/CertificatesListView.swift"
+B1U2_IMPORT="upstream/openSSS/SideStore/Utils/importexport/ImportExport.swift"
+B1U2_APPLEIDS="upstream/openSSS/AltStore/Shell/AppleIDsViewController.swift"
+for f in "$B1U2_KEYCHAIN" "$B1U2_MANAGER" "$B1U2_VM" "$B1U2_ROW" \
+         "$B1U2_ACTIVE" "$B1U2_LIST" "$B1U2_IMPORT" "$B1U2_APPLEIDS"; do
+  grep -q 'TreeNB\[B1u2\]' "$f" || {
+    echo "致命错误: 多证书切换补丁未写入 $f。" >&2; exit 1;
+  }
+done
+grep -q 'Label("使用此证书签名", systemImage: "checkmark.seal")' "$B1U2_ROW" || {
+  echo "致命错误: 证书列表缺少可见切换按钮。" >&2; exit 1;
+}
+grep -q 'activateStoredCertificate(serialNumber:' "$B1U2_MANAGER" || {
+  echo "致命错误: 证书切换未使用原始 p12 激活入口。" >&2; exit 1;
+}
+grep -q 'importP12Certificate' "$B1U2_MANAGER" || {
+  echo "致命错误: 首次 p12 导入未保留原始字节与密码。" >&2; exit 1;
+}
+grep -q 'preserveExistingP12: Bool = true' "$B1U2_MANAGER" || {
+  echo "致命错误: 证书刷新仍可能重新导出并覆盖原始 p12。" >&2; exit 1;
+}
+grep -q 'replaceExistingP12: Bool = false' "$B1U2_MANAGER" || {
+  echo "致命错误: 远程公钥刷新可能覆盖本地私钥。" >&2; exit 1;
+}
+grep -q 'importedCertPassword_' "$B1U2_KEYCHAIN" || {
+  echo "致命错误: 每张证书缺少独立密码存储。" >&2; exit 1;
+}
+if grep -q 'saveLocalCertificate(altCert)' "$B1U2_VM"; then
+  echo "致命错误: 证书页仍有重新导出 p12 的导入路径。" >&2; exit 1;
+fi
+if [ "$(grep -c 'importP12Certificate(certData' "$B1U2_VM")" -ne 3 ]; then
+  echo "致命错误: 三种 p12 导入密码路径未全部原样保存。" >&2; exit 1;
+fi
+if [ "$(grep -c '可在下方证书列表点「使用此证书签名」切换' "$B1U2_ACTIVE")" -ne 1 ]; then
+  echo "致命错误: 当前证书切换说明重复或缺失。" >&2; exit 1;
+fi
+if grep -q 'setActiveCertificate(altCert)' "$B1U2_IMPORT"; then
+  echo "致命错误: 账号备份恢复仍会重新导出证书。" >&2; exit 1;
+fi
+grep -q 'activateStoredCertificate(serialNumber: best.certificate.serialNumber)' "$B1U2_APPLEIDS" || {
+  echo "致命错误: Apple ID 团队匹配未原样激活证书。" >&2; exit 1;
+}
 IDVG_SRC="upstream/openSSS/Dependencies/minimuxer/DeviceGateway/idevice/IdeviceGateway.swift"
+grep -q 'TreeNB\[B1p\]' "$IDVG_SRC" || {
+  echo "致命错误: RemoteRP 持久身份补丁未写入。" >&2; exit 1;
+}
+grep -q 'pairable_host_prepare_with_file' "$IDVG_SRC" || {
+  echo "致命错误: Swift 配对路径未调用持久身份 FFI。" >&2; exit 1;
+}
+grep -q 'TreeNB_Host_Identity.plist' "$IDVG_SRC" || {
+  echo "致命错误: RemoteRP 缺少稳定主机身份文件。" >&2; exit 1;
+}
+grep -q 'txtRecords\["identifier"\] == identifier' "$IDVG_SRC" || {
+  echo "致命错误: 配对服务 identifier 一致性校验缺失。" >&2; exit 1;
+}
+PAIR_MGMT_SRC="upstream/openSSS/SideStore/Views/Settings/Advanced/PairingFile/PairingFileManagementView.swift"
+grep -q 'TreeNB\[B1p\]' "$PAIR_MGMT_SRC" || {
+  echo "致命错误: 本地删除与系统取消配对的说明缺失。" >&2; exit 1;
+}
 grep -q 'private let gatewayFFIQueue' "$IDVG_SRC" || {
   echo "致命错误: Minimuxer FFI 串行化补丁未写入，重签仍可能并发释放 AFC 句柄。" >&2; exit 1;
 }
@@ -663,7 +726,7 @@ if ! grep -q 'com.treenb.idevice.ffi' "$TNB_FFI_STRINGS"; then
   rm -f "$TNB_FFI_STRINGS"
   echo "致命错误: 主二进制缺少 B1t 串行 FFI 队列标记，补丁没有真正编入。" >&2; exit 1
 fi
-for marker in 'TNB_FFI_GUARD_B1ERR' 'guest-launch.log' 'sideload.log' 'TreeNB.OperationError' 'sideload.' 'zhuxiandong@gmail.com' 'code signature invalid'; do
+for marker in 'TNB_FFI_GUARD_B1ERR' 'guest-launch.log' 'sideload.log' 'TreeNB.OperationError' 'sideload.' 'zhuxiandong@gmail.com' 'code signature invalid' '使用此证书签名'; do
   grep -q "$marker" "$TNB_FFI_STRINGS" || {
     rm -f "$TNB_FFI_STRINGS"
     echo "致命错误: 主二进制缺少诊断/修复标记 $marker。" >&2; exit 1
@@ -709,7 +772,7 @@ grep -q 'LCEngineEntry.recordSideloadDiagnostic' "$LOGGED_ERROR_SRC" || {
 if grep -q 'LCEngineEntry.recordGuestDiagnostic' "$LOGGED_ERROR_SRC"; then
   echo "致命错误: 侧载错误仍写入 guest 日志。" >&2; exit 1
 fi
-echo "  多 Apple ID 保险库（B1w/B1w2）、安装提示（B1x）、启动保活（B1y）、FFI 生命周期（B1t/B1err）、AFC（B1z）、侧载与 guest 错误对照及反馈校验通过"
+echo "  多 Apple ID 保险库（B1w/B1w2）、多证书原样切换（B1u2）、安装提示（B1x）、启动保活（B1y）、FFI 生命周期（B1t/B1err）、AFC（B1z）、侧载与 guest 错误对照及反馈校验通过"
 
 # ★ B1j 硬校验（2026-11-27 闪退根因）：启动期强制设备往返必须已移除，
 # 否则 LocalDevVPN 开着时 fetchUDID(forceLive:true) 触发 minimuxer FFI

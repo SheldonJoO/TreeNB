@@ -65,11 +65,14 @@ TreeNB 不是从零开始的。下面这些项目与开发者，奠定了侧载�
 | 你的情况 | 推荐做法 | 是否需要电脑 |
 |---|---|---|
 | iOS 27+，已经安装 Open Minis | 打开[安装工作台](https://TreeNB.idoer.help/#install)，使用 Open Minis + LocalDevVPN 完成免电脑安装 | 不需要 |
+| 已安装 LocalDevVPN | 可安装 [TreeNB VPN 描述文件](https://TreeNB.idoer.help/TreeNB-LocalDevVPN.mobileconfig)，再用 `localdevvpn://enable` 连接；实验入口，待真机验证 | 不需要 |
 | 已有有效配对文件 | 在 TreeNB 中直接导入 `.mobiledevicepairing` | 不需要重新配对 |
-| iOS 26 及以下，或还没有有效配对文件 | 使用电脑和 iloader 生成 / 放置配对文件，再导入 TreeNB | 首次需要 |
+| iOS 26 及以下，或还没有有效配对文件 | 按[电脑安装说明](https://TreeNB.idoer.help/#computer-install)用 iloader `Import IPA` 安装 TreeNB，再生成 / 放置配对文件并导入 | 首次需要 |
 | 已有电脑侧载使用的证书 | 导入对应 p12，原样复用；不需要重新签发 | 导入本身不需要 |
 
 > Open Minis 已从 App Store 下架。已经安装的用户仍可使用免电脑流程；尚未安装的用户请使用已有配对文件或电脑配对路径。
+>
+> TreeNB 的 VPN 描述文件只是引用已安装并获系统授权的 LocalDevVPN Provider，不会内置隧道代码，也不会安装或修改 LocalDevVPN。
 >
 > 免费 Apple ID 同样受 Apple 的平台规则约束，例如每 7 天最多创建 10 个 App ID、证书有效期等。TreeNB 不会承诺取消这些限制。
 
@@ -104,7 +107,7 @@ TreeNB 不是从零开始的。下面这些项目与开发者，奠定了侧载�
 
 配对方向是：**TreeNB 生成码 → 你输入系统设置**，不是短信验证码。
 
-详细步骤、电脑配对、JIT 和账号说明见 **[配对文件与使用帮助](https://TreeNB.idoer.help/help/pairing-file/)**。
+详细步骤、电脑安装与配对、JIT 和账号说明见 **[配对文件与使用帮助](https://TreeNB.idoer.help/help/pairing-file/)**；首次用电脑安装可直接查看 **[安装页电脑流程](https://TreeNB.idoer.help/#computer-install)**。
 
 ---
 
@@ -140,14 +143,12 @@ TreeNB 不是从零开始的。下面这些项目与开发者，奠定了侧载�
 - 新增 guest 独立错误日志、内置排查和邮件反馈。
 - 发布服务端更新清单与 unsigned IPA。
 
-### 下一版正在补齐
+### 202611291158 候选包
 
-- App 内在线更新客户端；1307 **没有**该客户端。
-- 树应用冷启动闪屏优化；方案已记录，尚未宣称修复。
-- 系统开发者模式配对设备列表不显示 TreeNB 名称的问题。
-- Lockdown 可选配对文件的非阻断提示。
-
-> 树应用启动与微信 guest 崩溃仍需要真机和日志证据。不能仅凭修改错误文案就宣称崩溃已修复。
+- Xcode 26 CI 构建成功，SHA256：`dd541f802aeac3c2e6c8681065353cab938371b63fc5b99de603f7d3b51ef518`。
+- 已加入 App 内在线更新客户端、TreeNB 配对帮助、无线配对 TXT 品牌与 Lockdown 非阻断提示。
+- 仍是显式选择的候选包，没有替换正式 `latest.json` 中的 1307；以上功能等待真机验收。
+- 树应用冷启动闪屏优化仍在设计阶段；微信 guest 崩溃仍需隔离证据和共同决定修法。
 
 ---
 
@@ -199,7 +200,7 @@ cd bootstrap-engine
 - 正式清单：<https://TreeNB.idoer.help/updates/latest.json>
 - 1307 安装包：<https://TreeNB.idoer.help/downloads/TreeNB-202611281307-unsigned.ipa>
 - 1307 只发布服务端清单和 unsigned IPA，**不包含 App 内更新客户端**。
-- 下一版客户端计划按 `docs/在线更新服务协议.md` 校验版本、字节数和 SHA256，再使用当前账号既有证书在本机重签安装；服务器不接收 Apple ID、证书或私钥。
+- 202611291158 候选包已实现客户端，按 `docs/在线更新服务协议.md` 校验版本、字节数和 SHA256，再使用当前账号既有证书在本机重签安装；服务器不接收 Apple ID、证书或私钥。
 
 ---
 

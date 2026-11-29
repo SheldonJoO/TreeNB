@@ -41,9 +41,10 @@
     <nav class="site-nav" id="site-nav" aria-label="主导航">
       <a href="#install">免电脑安装</a>
       <a href="#paths">选择路径</a>
+      <a href="#computer-install">电脑安装</a>
       <a href="help/pairing-file/index.html">使用帮助</a>
       <a href="help/errors/index.html">错误排查</a>
-      <a href="#sideinstaller">SideInstaller 新入口</a>
+      <a href="#profile">TreeNB 配置入口</a>
       <a href="https://github.com/SheldonJoO/TreeNB/releases/tag/v1.4.6">1.4.6 发行页</a>
     </nav>
   </header>
@@ -55,6 +56,7 @@
       <p class="lede">免费 Apple ID 在手机上签名与续签；多个账号各自保存团队、证书和 anisette 状态。树应用内嵌为独立 Tab，桌面小组件也能直达。</p>
       <div class="actions">
         <a class="btn" href="#install">开始免电脑安装</a>
+        <a class="btn secondary" href="#computer-install">改用电脑安装</a>
         <a class="btn secondary" href="#paths">我已经有配对文件</a>
         <a class="btn secondary" href="https://github.com/SheldonJoO/TreeNB">查看开源项目</a>
       </div>
@@ -67,38 +69,30 @@
       </div>
     </section>
 
-    <section class="section" id="sideinstaller" aria-labelledby="sideinstaller-title">
+    <section class="section" id="profile" aria-labelledby="profile-title">
       <div class="section-head">
-        <div><p class="eyebrow">ADD / 2026-11-29 · SIDEINSTALLER</p><h2 id="sideinstaller-title">追加：用 SideInstaller 安装新候选包</h2></div>
-        <p>原有 1307、Open Minis 命令和配对文件说明全部保留在下方。这里新增 SideInstaller 2.2+ 的自定义 IPA 入口。</p>
+        <div><p class="eyebrow">ADD / 2026-11-29 · TREENB PROFILE</p><h2 id="profile-title">追加：TreeNB 配置文件与新候选包</h2></div>
+        <p>原有 1307、291023、Open Minis 命令和配对文件说明全部保留。这里新增 TreeNB 自有 VPN 描述文件、LocalDevVPN 快捷连接和最新候选包。</p>
       </div>
-      <div class="status-strip" role="status"><span class="prompt">NEW&gt;</span><span id="sideinstaller-status">正在确认 SideInstaller 与系统版本的对应关系…</span></div>
       <div class="grid two">
         <article class="card">
-          <p class="kicker">STEP 1 / 先装工具</p>
-          <h3>从 SideInstaller 官方渠道安装</h3>
-          <p>SideInstaller 2.2+ 支持直接导入自定义 IPA。请只使用官方网页或官方仓库，不要安装来源不明的重签名副本。</p>
-          <div class="actions"><a class="btn secondary" href="https://sideinstaller.net/install.html" target="_blank" rel="noopener noreferrer">打开官方安装页</a><a class="btn secondary small" href="https://github.com/FrizzleM/SideInstaller" target="_blank" rel="noopener noreferrer">官方仓库</a></div>
+          <p class="kicker">STEP 1 / 下载候选</p>
+          <h3>202611291158 候选包 · 非 stable</h3>
+          <p>Xcode 26 构建成功。此包加入 App 内在线更新客户端，并包含 TreeNB 配对帮助、无线配对名称与 Lockdown 非阻断提示的修改；真机验收仍待完成。</p>
+          <div class="path-meta">v1.4.6 · 21,012,124 字节 · iOS 15.0+</div>
+          <div class="actions"><a class="btn" href="downloads/TreeNB-202611291158-unsigned.ipa" download>下载 1158 候选 IPA</a></div>
+          <p><a href="downloads/TreeNB-202611291023-unsigned.ipa" download>历史 1023 候选</a> · <a href="downloads/TreeNB-202611281307-unsigned.ipa" download>正式 1307</a></p>
         </article>
-        <article class="card">
-          <p class="kicker">STEP 2 / 导入 TreeNB</p>
-          <h3>202611291023 候选包 · 非 stable</h3>
-          <p>这是本次新构建的 unsigned IPA，最低支持 iOS 15.0。它没有替换正式更新清单中的 1307，也没有被标记为稳定版。</p>
-          <div class="path-meta">v1.4.6 · 20,955,134 字节 · iOS 15.0+</div>
-          <div class="actions"><a class="btn" id="sideinstaller-install" href="https://sideinstaller.net/install.html">用 SideInstaller 安装</a><a class="btn secondary small" id="sideinstaller-web" href="https://sideinstaller.net/install.html" target="_blank" rel="noopener noreferrer">没有自动跳转？</a></div>
-          <p><a href="downloads/TreeNB-202611291023-unsigned.ipa" download>直接下载候选 IPA</a> · <a href="downloads/TreeNB-202611281307-unsigned.ipa" download>正式 1307 IPA</a></p>
+        <article class="card" id="vpn-profile">
+          <p class="kicker">STEP 2 / 配置文件方式</p>
+          <h3>TreeNB LocalDevVPN 描述文件 · 实验</h3>
+          <p>先安装并打开一次 LocalDevVPN，再安装本描述文件。它引用已安装的 <code>com.jkcoxson.LocalDevVPN.TunnelProv</code>，不会内置隧道代码；系统首次仍会要求允许 VPN。</p>
+          <div class="actions"><a class="btn" href="TreeNB-LocalDevVPN.mobileconfig">安装 TreeNB VPN 描述文件</a><a class="btn secondary small" href="localdevvpn://enable">一键连接 LocalDevVPN</a></div>
+          <p><a href="https://apps.apple.com/hk/app/localdevvpn/id6755608044" target="_blank" rel="noopener noreferrer">安装 LocalDevVPN</a> · 若深链无反应，请在 LocalDevVPN App 内手动开启。</p>
+          <p class="path-meta">描述文件 SHA256：<code>90d05ce2c10ad329e0cc1153b8ed51a83765f076063795ca6b175f0b202b4bea</code></p>
         </article>
       </div>
-      <div class="table-wrap"><table>
-        <thead><tr><th>你的系统</th><th>SideInstaller 路径</th><th>电脑是否必需</th></tr></thead>
-        <tbody>
-          <tr><td>iOS 27+</td><td>SideInstaller 可在设备端完成配对</td><td>工具准备好后不需要</td></tr>
-          <tr><td>iOS 26.4–26.7</td><td>需要一次远程配对文件</td><td>首次生成时需要</td></tr>
-          <tr><td>iOS 17.4–26.3，包括 iOS 18</td><td>需要一次本地配对文件</td><td>首次生成时需要</td></tr>
-          <tr><td>iOS 17.4 以下</td><td>SideInstaller 不支持</td><td>继续使用下方已有路径</td></tr>
-        </tbody>
-      </table></div>
-      <div class="notice"><strong>iOS 18+ 不等于全程免电脑。</strong>iOS 18 仍需要先用电脑生成一次配对文件；只有 iOS 27+ 在 SideInstaller 可用后才能全程在设备上完成。当前 202611291023 候选包<strong>尚未包含 App 内更新客户端</strong>，下一版补齐后再出新包。候选包 SHA256：<code>e4a07020723532c4cb79c60bc48612386587d8118796f10c36ba3a457402f4f6</code></div>
+      <div class="notice"><strong>配置文件的边界。</strong>TreeNB 只提供自己的 VPN 描述文件，用于配置设备上已存在、已获系统授权的 LocalDevVPN Packet Tunnel Provider；它不包含隧道实现，也不能凭空生成 LocalDevVPN。1158 候选包 SHA256：<code>dd541f802aeac3c2e6c8681065353cab938371b63fc5b99de603f7d3b51ef518</code>；正式更新清单仍保持 1307，1023 与 1158 都是显式选择的候选包。</div>
     </section>
 
     <section class="section" id="paths" aria-labelledby="paths-title">
@@ -126,15 +120,53 @@
           <h3>iOS 26 及以下，或旧文件失效</h3>
           <div class="path-meta">电脑 + iloader · 首次需要</div>
           <p>旧系统首次生成配对文件仍需电脑。已有电脑证书也可以原样导入复用，两条签名路径互不替代。</p>
-          <a class="btn secondary small" href="help/pairing-file/index.html#replace">用电脑更新配对</a>
+          <a class="btn secondary small" href="#computer-install">查看电脑完整安装步骤 ↓</a>
         </article>
       </div>
       <div class="notice"><strong>Open Minis 已从 App Store 下架。</strong>已经安装的用户仍可使用路径 A；尚未安装的用户请选择路径 B 或 C，不必为了 TreeNB 寻找来源不明的安装包。</div>
     </section>
 
+    <section class="section" id="computer-install" aria-labelledby="computer-title">
+      <div class="section-head">
+        <div><p class="eyebrow">02 / 电脑安装</p><h2 id="computer-title">用电脑把 TreeNB 装上去，再补齐配对</h2></div>
+        <p>适合没有 Open Minis、iOS 26 及以下，或想沿用电脑侧载环境的用户。以下以带 App 内更新的 1158 候选包为例。</p>
+      </div>
+      <div class="grid two">
+        <article class="card">
+          <p class="kicker">STEP 1–6 / 安装主程序</p>
+          <h3>iloader 导入 IPA 并安装</h3>
+          <div class="path-meta">Windows / macOS / Linux · 推荐 USB</div>
+          <ol class="steps">
+            <li><h3>下载 TreeNB IPA</h3><p>电脑上下载 <a href="downloads/TreeNB-202611291158-unsigned.ipa" download>1158 候选 IPA</a>，或选择<a href="downloads/TreeNB-202611281307-unsigned.ipa" download>正式 1307</a>。1158 已带 App 内更新客户端，真机验收仍待完成。</p></li>
+            <li><h3>安装 iloader</h3><p>只从 <a href="https://iloader.app" target="_blank" rel="noopener noreferrer">iloader 官网</a>或<a href="https://github.com/nab138/iloader/releases/latest" target="_blank" rel="noopener noreferrer">官方 Releases</a>下载。Windows 需先安装 iTunes。</p></li>
+            <li><h3>连接并解锁设备</h3><p>使用 USB 数据线连接电脑，保持 iPhone / iPad 解锁，并在设备弹窗中确认“信任此电脑”。</p></li>
+            <li><h3>登录 Apple ID</h3><p>打开 iloader，按提示登录用于签名的 Apple ID，完成双重认证。密码和验证码只在电脑端输入。</p></li>
+            <li><h3>导入并安装</h3><p>在 iloader 选择 <code>Import IPA</code>，选中刚下载的 TreeNB IPA，按提示完成签名和安装。安装结束后设备桌面会出现 TreeNB 图标。</p></li>
+            <li><h3>信任开发者证书</h3><p>首次打开前，到 iPhone 的“设置 → 通用 → VPN与设备管理”，找到对应开发者 App 并选择“信任”。</p></li>
+          </ol>
+        </article>
+
+        <article class="card">
+          <p class="kicker">STEP 7 / 配对</p>
+          <h3>按系统版本完成配对</h3>
+          <p class="kicker">iOS 27+</p>
+          <p>打开 TreeNB，进入“我的 → 设备”，按 App 内提示发起设备端配对。无线配对 TXT 已在 1158 候选中加入 TreeNB 品牌，但系统设备列表显示仍需真机验证。</p>
+          <p class="kicker">iOS 26 及以下</p>
+          <ol class="steps">
+            <li><h3>重新放置配对文件</h3><p>回到 iloader，点击 <code>Delete Stored Pairing</code>，选择已连接的设备并再次确认信任。</p></li>
+            <li><h3>打开配对文件管理</h3><p>点击 <code>Manage Pairing File</code>。如果列表中存在 TreeNB，点击其右侧 <code>Place</code>；看到 <code>Pairing file placed successfully!</code> 即完成。</p></li>
+            <li><h3>没有 TreeNB 条目时</h3><p>使用 iloader 的导出功能保存 <code>.mobiledevicepairing</code>，不要直接猜测沙盒路径。</p></li>
+            <li><h3>导入 TreeNB</h3><p>打开 TreeNB，按 <span class="signature">我的 → 设备 → 配对文件 → 选择文件</span> 导入。成功后确认设备状态正常，能继续签名或安装其他 IPA。</p></li>
+          </ol>
+          <div class="notice"><strong>配对文件不是 Apple ID。</strong>切换账号或团队不需要重新配对；还原设备、重置设备或修改锁屏密码后才可能需要重新生成。</div>
+        </article>
+      </div>
+      <div class="notice"><strong>凭证边界。</strong>Apple ID、密码和 2FA 只在电脑端 iloader 中使用；TreeNB 发布站不接收这些信息，也不接收证书、私钥、完整配对文件、UDID 或 anisette 密钥。已有电脑 p12 证书可在 TreeNB 中原样导入复用，与手机账号证书互不替代。</div>
+    </section>
+
     <section class="section" id="install" aria-labelledby="install-title">
       <div class="section-head">
-        <div><p class="eyebrow">02 / 免电脑安装台</p><h2 id="install-title">复制一条命令，剩下在设备上完成</h2></div>
+        <div><p class="eyebrow">03 / 免电脑安装台</p><h2 id="install-title">复制一条命令，剩下在设备上完成</h2></div>
         <p>命令只读取本页的 IPA 与引导引擎；Apple ID、密码、证书与私钥不会发送到 TreeNB 发布站。</p>
       </div>
       <div class="status-strip" role="status"><span class="prompt">SYS&gt;</span><span id="system-status">正在检测你的系统版本…</span></div>
@@ -161,7 +193,7 @@
             <div class="terminal">
               <div class="terminal-bar"><span>shell — TreeNB 安装器</span><span aria-hidden="true">● ● ●</span></div>
               <div class="terminal-log" aria-label="安装准备状态">
-                <p class="log-line">[系统] TreeNB v1.4.6 / 构建 202611281307</p>
+                <p class="log-line">[系统] TreeNB v1.4.6 / 候选构建 202611291158</p>
                 <p class="log-line">[系统] 当前站点命令已生成</p>
                 <p class="log-line"><span class="success">[就绪]</span> IPA 与引导引擎已绑定 SHA256</p>
                 <p class="log-line"><span class="info">[输入]</span> 等待复制命令</p>
@@ -173,7 +205,7 @@
             </div>
             <div class="actions">
               <button class="btn" id="copy" type="button" data-copy="#cmd">复制安装命令</button>
-              <a class="btn secondary" href="downloads/TreeNB-202611281307-unsigned.ipa">下载 unsigned IPA</a>
+              <a class="btn secondary" href="downloads/TreeNB-202611291158-unsigned.ipa">下载 1158 候选 IPA</a>
             </div>
             <p id="copy-status" class="sr-only" role="status" aria-live="polite"></p>
             <ol class="steps">
@@ -191,18 +223,18 @@
           <div class="panel-head"><span id="artifact-title">安装包与校验</span><small>ARTIFACT</small></div>
           <div class="panel-body">
             <dl class="meta">
-              <div><dt>版本</dt><dd>1.4.6 / 1307</dd></div>
+              <div><dt>版本</dt><dd>1.4.6 / 1158 候选</dd></div>
               <div><dt>最低系统</dt><dd>iOS 15.0</dd></div>
-              <div><dt>文件大小</dt><dd>20,940,372 字节</dd></div>
+              <div><dt>文件大小</dt><dd>21,012,124 字节</dd></div>
               <div><dt>安装方式</dt><dd>本机重签后安装</dd></div>
             </dl>
-            <p class="hash">SHA256<br>e44908407e6ef9219484d99519331421a76d9e71ce7c65d44ed3125bddcd8649</p>
+            <p class="hash">SHA256<br>dd541f802aeac3c2e6c8681065353cab938371b63fc5b99de603f7d3b51ef518</p>
             <div class="downloads">
-              <a class="download-link" href="downloads/TreeNB-202611281307-unsigned.ipa"><span>unsigned IPA</span><span aria-hidden="true">↓</span></a>
-              <a class="download-link" href="updates/latest.json"><span>正式更新清单</span><span aria-hidden="true">↗</span></a>
+              <a class="download-link" href="downloads/TreeNB-202611291158-unsigned.ipa"><span>1158 候选 IPA</span><span aria-hidden="true">↓</span></a>
+              <a class="download-link" href="updates/latest.json"><span>正式更新清单（1307）</span><span aria-hidden="true">↗</span></a>
               <a class="download-link" href="https://github.com/SheldonJoO/TreeNB/releases/tag/v1.4.6"><span>GitHub Release</span><span aria-hidden="true">↗</span></a>
             </div>
-            <div class="notice"><strong>1307 的更新边界</strong>已提供服务端清单，但没有 App 内更新客户端。下一版才会加入“校验版本、字节数、SHA256 后本机重签安装”。</div>
+            <div class="notice"><strong>候选与正式版分开。</strong>Minis 免电脑命令使用 1158 候选包，已包含 App 内更新客户端；正式更新清单仍指向 1307，不会把候选包静默推送为稳定版。</div>
           </div>
         </aside>
       </div>
@@ -211,7 +243,7 @@
 
     <section class="section" aria-labelledby="features-title">
       <div class="section-head">
-        <div><p class="eyebrow">03 / 一个 App 的分工</p><h2 id="features-title">安装之后，才是完整工作台</h2></div>
+        <div><p class="eyebrow">04 / 一个 App 的分工</p><h2 id="features-title">安装之后，才是完整工作台</h2></div>
         <p>TreeNB 把侧载签名与树应用运行环境放在同一个主壳里，减少来回切换工具。</p>
       </div>
       <div class="grid three">
@@ -225,15 +257,15 @@
     </section>
 
     <section class="section" aria-labelledby="trust-title">
-      <div class="section-head"><div><p class="eyebrow">04 / 说清楚边界</p><h2 id="trust-title">能做什么，和还不能做什么</h2></div><p>不把计划写成功能，也不把 Apple 的平台限制包装成“无限可能”。</p></div>
+      <div class="section-head"><div><p class="eyebrow">05 / 说清楚边界</p><h2 id="trust-title">能做什么，和还不能做什么</h2></div><p>不把计划写成功能，也不把 Apple 的平台限制包装成“无限可能”。</p></div>
       <div class="grid two">
         <article class="card"><p class="kicker">1.4.6 / 已发布</p><h3>本轮稳定性重点</h3><ul><li>修复侧载描述文件安装时的错误对象生命周期崩溃。</li><li>修复切换 Apple ID 后已保存证书被清空导致的错误码 8。</li><li>多账号凭据、团队、证书和 anisette 状态独立持久化。</li><li>新增 guest 独立错误日志、内置排查和邮件反馈。</li></ul></article>
-        <article class="card"><p class="kicker">后续版本 / 进行中</p><h3>正在补齐的体验</h3><ul><li>App 内在线更新客户端；当前只有服务端清单。</li><li>树应用冷启动闪屏的方案已记录，尚未宣称修复。</li><li>系统开发者模式配对设备列表不显示 TreeNB 名称，已记录修复。</li><li>Lockdown 可选配对文件提示会调整为非阻断状态。</li></ul></article>
+        <article class="card"><p class="kicker">1158 候选 / 待真机验收</p><h3>已加入下一版的修改</h3><ul><li>App 内在线更新客户端：校验、确认下载、本机重签安装。</li><li>配对帮助改用 TreeNB 自有页面，无线配对 TXT 增加 TreeNB 品牌。</li><li>Lockdown 可选文件缺失时优先显示当前协议，不再标成红色阻断。</li><li>树应用冷启动闪屏仍按设计文档推进，不宣称已修复。</li></ul></article>
       </div>
     </section>
 
     <section class="section" aria-labelledby="help-title">
-      <div class="section-head"><div><p class="eyebrow">05 / 遇到问题</p><h2 id="help-title">先定位错误发生在哪一段</h2></div><p>侧载安装、Apple ID 证书和树应用 guest 是三套不同状态，不要用一个报错同时删光所有数据。</p></div>
+      <div class="section-head"><div><p class="eyebrow">06 / 遇到问题</p><h2 id="help-title">先定位错误发生在哪一段</h2></div><p>侧载安装、Apple ID 证书和树应用 guest 是三套不同状态，不要用一个报错同时删光所有数据。</p></div>
       <div class="grid three">
         <a class="card path-card" href="help/pairing-file/index.html"><p class="kicker">配对与使用</p><h3>从安装到 JIT 的完整说明</h3><p>免电脑、电脑配对、导入配对文件、多账号、证书复用、JIT 和更新边界。</p><span>打开使用帮助 →</span></a>
         <a class="card path-card" href="help/errors/index.html"><p class="kicker">错误对照</p><h3>搜索错误码或原文</h3><p>覆盖 OperationError 8、9120、LCEngine 系列、签名无效、TweakLoader 缺失与连接失败。</p><span>搜索错误指南 →</span></a>
@@ -242,7 +274,7 @@
     </section>
 
     <section class="section" aria-labelledby="support-title">
-      <div class="section-head"><div><p class="eyebrow">06 / 支持与动力</p><h2 id="support-title">开源项目，也欢迎你来一起打磨</h2></div><p>问题反馈、代码建议和实际设备验证，都比一句“加油”更有帮助。</p></div>
+      <div class="section-head"><div><p class="eyebrow">07 / 支持与动力</p><h2 id="support-title">开源项目，也欢迎你来一起打磨</h2></div><p>问题反馈、代码建议和实际设备验证，都比一句“加油”更有帮助。</p></div>
       <div class="support-grid">
         <a class="support-link" href="https://github.com/SheldonJoO/TreeNB"><small>项目地址 / 源码与发行</small><b>github.com/SheldonJoO/TreeNB</b><span class="arrow" aria-hidden="true">↗</span></a>
         <a class="support-link" href="https://github.com/SheldonJoO" rel="me"><small>GitHub 账号</small><b>@SheldonJoO</b><span class="arrow" aria-hidden="true">↗</span></a>
@@ -265,10 +297,10 @@
   if (path.charAt(path.length - 1) !== '/') path += '/';
   var base = origin + path;
   var sharecode = new URLSearchParams(window.location.search).get('sharecode');
-  var query = '?' + (sharecode ? 'sharecode=' + encodeURIComponent(sharecode) + '&' : '') + 'v=1.4.6';
+  var query = '?' + (sharecode ? 'sharecode=' + encodeURIComponent(sharecode) + '&' : '') + 'v=1.4.6-1158';
   function shellQuote(value) { return "'" + value.replace(/'/g, "'\\''") + "'"; }
   var script = shellQuote(base + 'install-v146.txt' + query);
-  var ipa = shellQuote(base + 'downloads/TreeNB-202611281307-unsigned.ipa' + query);
+  var ipa = shellQuote(base + 'downloads/TreeNB-202611291158-unsigned.ipa' + query);
   var engine = shellQuote(base + 'treenb-bootstrap-6c1911dd' + query);
   document.getElementById('cmd').textContent = 'wget -qO- ' + script + ' | sh -s -- ' + ipa + ' ' + engine;
 })();

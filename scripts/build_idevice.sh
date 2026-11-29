@@ -32,8 +32,10 @@ command -v xcodebuild >/dev/null 2>&1 || die "xcodebuild 缺失"
 
 # 幂等：已编出带符号的产物就跳过整段（本地反复 prepare 不重复编译）
 LIB_READY="$OUT_DIR/IDevice.xcframework/ios-arm64/libidevice_ffi.a"
-if [ -f "$LIB_READY" ] && [ "$(nm -gU "$LIB_READY" 2>/dev/null | grep -c '_location_simulation_new')" -gt 0 ]; then
-  ok "IDevice.xcframework 已存在且带 location_simulation 符号，跳过编译"
+if [ -f "$LIB_READY" ] \
+  && [ "$(nm -gU "$LIB_READY" 2>/dev/null | grep -c '_location_simulation_new')" -gt 0 ] \
+  && [ "$(nm -gU "$LIB_READY" 2>/dev/null | grep -c '_pairable_host_prepare_with_file$')" -gt 0 ]; then
+  ok "IDevice.xcframework 已带 location_simulation 与 B1p 持久身份符号，跳过编译"
   exit 0
 fi
 
@@ -95,6 +97,11 @@ PYB1Z
 grep -q 'TreeNB\[B1z\]' "$SRC/idevice/src/services/afc/packet.rs" \
   || die "B1z 补丁未写入 $SRC/idevice/src/services/afc/packet.rs"
 
+# ---- 1c. B1p: RemoteRP 配对身份跨重配持久化 ----
+python3 "$ROOT/scripts/patch_idevice_identity.py" "$SRC"
+grep -q 'TreeNB\[B1p\]' "$SRC/ffi/src/pairing_host.rs" \
+  || die "B1p 补丁未写入 $SRC/ffi/src/pairing_host.rs"
+
 # ---- 2. 只编 iOS device arm64，default features + location_simulation ----
 # default 已含 dvt / tunnel_tcp_stack / remote_pairing（IdeviceGateway.swift 需要的
 # tunnel_create_rppairing_with_options 在其中），所以只需追加 obfuscate + location_simulation。
@@ -132,11 +139,11 @@ LIB="$SRC/swift/IDevice.xcframework/ios-arm64/libidevice_ffi.a"
 [ -f "$LIB" ] || die "xcframework 缺 ios-arm64 slice"
 for sym in location_simulation_new location_simulation_set \
            location_simulation_clear location_simulation_free \
-           tunnel_create_rppairing_with_options; do
+           tunnel_create_rppairing_with_options pairable_host_prepare_with_file; do
   [ "$(nm -gU "$LIB" 2>/dev/null | grep -c "_${sym}$")" -gt 0 ] \
-    || die "编译产物缺符号 _${sym}（location_simulation feature 未生效？）"
+    || die "编译产物缺符号 _${sym}（required feature 或 B1p 补丁未生效）"
 done
-ok "五个关键符号全部就位（4×location_simulation + tunnel_create_rppairing_with_options）"
+ok "六个关键符号全部就位（4×location_simulation + tunnel + B1p 持久身份）"
 
 # ---- 6. 落地到 openSSS/local/（A6 的 path 指向这里）----
 mkdir -p "$OUT_DIR"

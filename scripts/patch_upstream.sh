@@ -2670,6 +2670,563 @@ for f in "$KEYCHAIN_FILE" "$IMPEXPORT_FILE" "$APPLE_IDS_FILE"; do
 done
 ok "B1w: 多 Apple ID 保险库（切换即激活 / 团队可选 / 电脑证书导入）"
 
+# B1u2. 多证书可见切换 + 原始 p12 原样激活。
+# ---------------------------------------------------------------------------
+# 291158 真机截图：两张本地证书都有私钥，但切换只藏在左滑/长按里；
+# 上游激活还会重新导出 p12，把用户导入时的密码和字节改变了。
+KEYCHAIN_FILE="$SSS/AltStore/Core/Components/Keychain.swift"
+CERT_MANAGER_FILE="$SSS/SideStore/Core/Certificates/CertificateManager.swift"
+CERT_VIEW_MODEL="$SSS/SideStore/Views/Settings/Advanced/Certificates/CertificatesViewModel.swift"
+CERT_ROW="$SSS/SideStore/Views/Settings/Advanced/Certificates/CertificateRowView.swift"
+CERT_ACTIVE="$SSS/SideStore/Views/Settings/Advanced/Certificates/ActiveCertSectionView.swift"
+CERT_LIST="$SSS/SideStore/Views/Settings/Advanced/Certificates/CertificatesListView.swift"
+IMPEXPORT_FILE="$SSS/SideStore/Utils/importexport/ImportExport.swift"
+APPLE_IDS_FILE="$SSS/AltStore/Shell/AppleIDsViewController.swift"
+
+python3 - "$KEYCHAIN_FILE" "$CERT_MANAGER_FILE" "$CERT_VIEW_MODEL" "$CERT_ROW" \
+  "$CERT_ACTIVE" "$CERT_LIST" "$IMPEXPORT_FILE" "$APPLE_IDS_FILE" <<'PYB1U2'
+import sys
+
+keychain_path, manager_path, vm_path, row_path, active_path, list_path, import_path, appleids_path = sys.argv[1:]
+
+def read(path):
+    return open(path, encoding='utf-8').read()
+
+def write(path, source):
+    open(path, 'w', encoding='utf-8').write(source)
+
+def replace(source, old, new, label, count=1):
+    actual = source.count(old)
+    if actual != count:
+        raise SystemExit(f'FATAL[B1u2]: {label} 锚点数量异常: {actual}')
+    return source.replace(old, new, count)
+
+s = read(keychain_path)
+if 'TreeNB[B1u2]' not in s:
+    anchor = '    private init()\n'
+    methods = '''    // TreeNB[B1u2]: 每张本地证书独立保存原始 p12 和密码，切换时不重新导出。
+    public func setImportedCertificate(_ data: Data, password: String?, for serial: String) throws {
+        let dataKey = "importedCert_" + serial
+        let passwordKey = "importedCertPassword_" + serial
+        let previousData = try? keychain.getData(dataKey)
+        let previousPassword = try? keychain.getString(passwordKey)
+        do {
+            try keychain.set(data, key: dataKey)
+            try setString(password ?? "", key: passwordKey)
+            guard try keychain.getData(dataKey) == data,
+                  importedCertificatePassword(for: serial) == (password ?? "") else {
+                throw NSError(domain: "TreeNB.Keychain", code: Int(errSecVerifyFailed))
+            }
+        } catch {
+            if let previousData {
+                try? keychain.set(previousData, key: dataKey)
+            } else {
+                try? keychain.remove(dataKey)
+            }
+            if let previousPassword {
+                try? setString(previousPassword, key: passwordKey)
+            } else {
+                try? keychain.remove(passwordKey)
+            }
+            throw error
+        }
+    }
+
+    public func hasImportedCertificatePassword(for serial: String) -> Bool {
+        (try? keychain.getString("importedCertPassword_" + serial)) != nil
+    }
+
+    public func importedCertificatePassword(for serial: String) -> String? {
+        try? keychain.getString("importedCertPassword_" + serial)
+    }
+
+    public func removeImportedCertificatePassword(for serial: String) throws {
+        try keychain.remove("importedCertPassword_" + serial)
+    }
+
+'''
+    s = replace(s, anchor, methods + anchor, 'Keychain imported certificate storage')
+    write(keychain_path, s)
+    print('  B1u2 patched: Keychain.swift')
+else:
+    print('  B1u2 already present:', keychain_path)
+
+s = read(manager_path)
+if 'TreeNB[B1u2]' not in s:
+    s = replace(s, '''            try Keychain.shared.setSigningCertificate(p12Data, password: password)
+            saveCertificate(cert)
+            self.activeCertificate = ActiveSigningCertificate(certificate: cert, p12Data: p12Data, password: password)
+''', '''            try Keychain.shared.setSigningCertificate(p12Data, password: password)
+            try saveStoredCertificate(cert, p12Data: p12Data, password: password)
+            self.activeCertificate = ActiveSigningCertificate(certificate: cert, p12Data: p12Data, password: password)
+''', 'raw certificate activation')
+    anchor = '    /// Sets active signing certificate in memory cache, encrypts and persists to Keychain.\n'
+    methods = '''    // TreeNB[B1u2]: 读取单张证书的原始 p12；旧数据没有独立密码时兼容原序列号密码。
+    public func getStoredSigningCertificate(for serialNumber: String) -> ActiveSigningCertificate? {
+        if let active = activeCertificate, active.serialNumber == serialNumber {
+            return active
+        }
+        guard let data = Keychain.shared[certificateSerial: serialNumber], data.isPKCS12 else {
+            return nil
+        }
+        let password = Keychain.shared.hasImportedCertificatePassword(for: serialNumber)
+            ? Keychain.shared.importedCertificatePassword(for: serialNumber)
+            : getPassword(for: serialNumber)
+        guard let certificate = try? Self.parse(data, password: password) else { return nil }
+        return ActiveSigningCertificate(certificate: certificate, p12Data: data, password: password)
+    }
+
+    public func activateStoredCertificate(serialNumber: String) throws {
+        guard let stored = getStoredSigningCertificate(for: serialNumber) else {
+            throw NSError(domain: "TreeNB.CertificateManager", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "本地没有这张证书的可用私钥，请先导入 .p12。"])
+        }
+        try activateStoredCertificate(p12Data: stored.p12Data, password: stored.password)
+    }
+
+    public func importP12Certificate(_ data: Data, password: String?) throws -> ALTCertificate {
+        let cert = try Self.parse(data, password: password)
+        try saveStoredCertificate(cert, p12Data: data, password: password)
+        return cert
+    }
+
+'''
+    s = replace(s, anchor, methods + anchor, 'stored certificate lookup')
+    s = replace(s, '                let savedPassword = getPassword(for: serialNumber)\n',
+                '                let savedPassword = Keychain.shared.hasImportedCertificatePassword(for: serialNumber)\n'
+                '                    ? Keychain.shared.importedCertificatePassword(for: serialNumber)\n'
+                '                    : getPassword(for: serialNumber)\n',
+                'local certificate password')
+    s = replace(s, '(try? Self.parse(data, password: getPassword(for: serialNumber)))?.x509',
+                '(try? Self.parse(data, password: Keychain.shared.hasImportedCertificatePassword(for: serialNumber)\n'
+                '                    ? Keychain.shared.importedCertificatePassword(for: serialNumber)\n'
+                '                    : getPassword(for: serialNumber)))?.x509',
+                'X509 certificate password')
+    s = replace(s, '''    public func setActiveCertificate(_ cert: ALTCertificate?) throws {
+        if let cert = cert {
+''', '''    public func setActiveCertificate(_ cert: ALTCertificate?) throws {
+        // TreeNB[B1u2]: 同一序列号只更新门户元数据，原始 p12 和密码保持不变。
+        if let cert = cert, let active = activeCertificate, active.serialNumber == cert.serialNumber {
+            self.activeCertificate = ActiveSigningCertificate(certificate: cert, p12Data: active.p12Data, password: active.password)
+            return
+        }
+        if let cert = cert {
+''', 'active certificate raw preservation')
+    old_save = '''    public func saveCertificate(_ cert: ALTCertificate) {
+        debugLog("[CertificateManager] saveCertificate started for serial: \\(cert.serialNumber)")
+        defer { debugLog("[CertificateManager] saveCertificate completed for serial: \\(cert.serialNumber)") }
+\x20\x20\x20\x20\x20\x20\x20\x20
+        do {
+            let password = getPassword(for: cert)
+            let p12Data = try Self.convert(cert, password: password)
+            debugLog("[CertificateManager] p12Data generated, size: \\(p12Data.count)")
+            Keychain.shared[certificateSerial: cert.serialNumber] = p12Data
+            debugLog("[CertificateManager] Successfully saved p12 to keychain")
+        } catch {
+            debugLog("[CertificateManager] Failed to export/save p12 to keychain: \\(error)")
+        }
+\x20\x20\x20\x20\x20\x20\x20\x20
+        let serials = getImportedCertificateSerials()
+        if !serials.contains(cert.serialNumber) {
+            var updatedSerials = serials
+            updatedSerials.append(cert.serialNumber)
+            setImportedCertificateSerials(updatedSerials)
+        }
+\x20\x20\x20\x20\x20\x20\x20\x20
+        var metadataDict: [String: String] = getCertificateMetadata(for: cert.serialNumber) ?? [:]
+        metadataDict["name"] = cert.name
+        metadataDict["serialNumber"] = cert.serialNumber
+        if let v = cert.machineIdentifier { metadataDict["machineIdentifier"] = v }
+        if let v = cert.machineName { metadataDict["machineName"] = v }
+        if let v = cert.requesterEmail { metadataDict["requesterEmail"] = v }
+        setCertificateMetadata(metadataDict, for: cert.serialNumber)
+    }
+'''
+    new_save = '''    public func saveCertificate(_ cert: ALTCertificate, preserveExistingP12: Bool = true) {
+        debugLog("[CertificateManager] saveCertificate started for serial: \\(cert.serialNumber)")
+        defer { debugLog("[CertificateManager] saveCertificate completed for serial: \\(cert.serialNumber)") }
+
+        do {
+            if preserveExistingP12, let stored = getStoredSigningCertificate(for: cert.serialNumber) {
+                try saveStoredCertificate(cert, p12Data: stored.p12Data, password: stored.password)
+            } else {
+                let password = getPassword(for: cert)
+                let p12Data = try Self.convert(cert, password: password)
+                try saveStoredCertificate(cert, p12Data: p12Data, password: password)
+            }
+        } catch {
+            debugLog("[CertificateManager] Failed to export/save p12 to keychain: \\(error)")
+        }
+    }
+
+    private func saveStoredCertificate(_ cert: ALTCertificate, p12Data: Data, password: String?) throws {
+        try Keychain.shared.setImportedCertificate(p12Data, password: password, for: cert.serialNumber)
+        let serials = getImportedCertificateSerials()
+        if !serials.contains(cert.serialNumber) {
+            setImportedCertificateSerials(serials + [cert.serialNumber])
+        }
+
+        var metadataDict: [String: String] = getCertificateMetadata(for: cert.serialNumber) ?? [:]
+        metadataDict["name"] = cert.name
+        metadataDict["serialNumber"] = cert.serialNumber
+        if let v = cert.machineIdentifier { metadataDict["machineIdentifier"] = v }
+        if let v = cert.machineName { metadataDict["machineName"] = v }
+        if let v = cert.requesterEmail { metadataDict["requesterEmail"] = v }
+        setCertificateMetadata(metadataDict, for: cert.serialNumber)
+    }
+'''
+    s = replace(s, old_save, new_save, 'saveCertificate')
+    s = replace(s, '    public func saveX509Certificate(_ x509: ALTX509Certificate) {\n',
+                '    public func saveX509Certificate(_ x509: ALTX509Certificate, replaceExistingP12: Bool = false) {\n',
+                'X509 preservation API')
+    s = replace(s, '''        if let derData = x509.data {
+            debugLog("[CertificateManager] derData exists, size: \\(derData.count)")
+            Keychain.shared[certificateSerial: x509.serialNumber] = derData
+''', '''        if replaceExistingP12 || getStoredSigningCertificate(for: x509.serialNumber) == nil, let derData = x509.data {
+            debugLog("[CertificateManager] derData exists, size: \\(derData.count)")
+            Keychain.shared[certificateSerial: x509.serialNumber] = derData
+            try? Keychain.shared.removeImportedCertificatePassword(for: x509.serialNumber)
+''', 'X509 private key preservation')
+    s = replace(s, '        Keychain.shared[certificateSerial: serialNumber] = nil\n',
+                '        Keychain.shared[certificateSerial: serialNumber] = nil\n'
+                '        try? Keychain.shared.removeImportedCertificatePassword(for: serialNumber)\n',
+                'deleted certificate password cleanup')
+    write(manager_path, s)
+    print('  B1u2 patched: CertificateManager.swift')
+else:
+    print('  B1u2 already present:', manager_path)
+
+s = read(vm_path)
+if 'TreeNB[B1u2]' not in s:
+    old = '''    func makeCertificateActive(_ certificate: ALTX509Certificate) {
+        guard let signable = self.getSignableCertificate(for: certificate.serialNumber) else {
+            self.errorMessage = "Cannot activate certificate: private key missing."
+            return
+        }
+        do {
+            try CertificateManager.shared.setActiveCertificate(signable)
+            self.fetchActiveSerialNumber()
+            self.alertMessage = "Active signing certificate replaced successfully."
+            self.showAlert    = true
+        } catch {
+            self.errorMessage = "Failed to activate certificate: \\(error.localizedDescription)"
+        }
+    }
+'''
+    new = '''    // TreeNB[B1u2]: 切换直接使用已保存的原始 p12，不重新导出证书。
+    func makeCertificateActive(_ certificate: ALTX509Certificate) {
+        do {
+            try CertificateManager.shared.activateStoredCertificate(serialNumber: certificate.serialNumber)
+            self.fetchActiveSerialNumber()
+            self.alertMessage = "已切换签名证书。后续安装和重签将使用这张证书；其他证书未被删除或吊销。"
+            self.showAlert    = true
+        } catch {
+            self.errorMessage = "切换证书失败：\\(error.localizedDescription)"
+        }
+    }
+'''
+    s = replace(s, old, new, 'certificate activation view model')
+    s = replace(s, '''    func getSignableCertificate(for serialNumber: String) -> ALTCertificate? {
+        CertificateManager.shared.getSignableCertificate(for: serialNumber)
+    }
+''', '''    func getSignableCertificate(for serialNumber: String) -> ALTCertificate? {
+        CertificateManager.shared.getSignableCertificate(for: serialNumber)
+    }
+
+    func getStoredSigningCertificate(for serialNumber: String) -> ActiveSigningCertificate? {
+        CertificateManager.shared.getStoredSigningCertificate(for: serialNumber)
+    }
+''', 'stored certificate view model lookup')
+    s = replace(s, '''    func hasPrivateKey(for cert: ALTX509Certificate) -> Bool {
+        CertificateManager.shared.getSignableCertificate(for: cert.serialNumber) != nil
+    }
+''', '''    func hasPrivateKey(for cert: ALTX509Certificate) -> Bool {
+        CertificateManager.shared.getStoredSigningCertificate(for: cert.serialNumber) != nil
+    }
+''', 'private key detection')
+    s = replace(s, '''    func saveLocalCertificate(_ cert: ALTCertificate) {
+''', '''    func saveLocalCertificate(_ cert: ALTCertificate, preserveExistingP12: Bool = true) {
+''', 'local certificate preservation API')
+    s = replace(s, '        CertificateManager.shared.saveCertificate(cert)\n',
+                '        CertificateManager.shared.saveCertificate(cert, preserveExistingP12: preserveExistingP12)\n',
+                'local certificate preservation call')
+    s = replace(s, '                        saveLocalCertificate(altCert)\n',
+                '                        try CertificateManager.shared.importP12Certificate(certData, password: lastUsedPassword)\n',
+                'bulk p12 import with remembered password')
+    s = replace(s, '                    saveLocalCertificate(altCert)\n',
+                '                    try CertificateManager.shared.importP12Certificate(certData, password: nil)\n',
+                'bulk p12 import without password')
+    s = replace(s, '                saveLocalCertificate(altCert)\n',
+                '                try CertificateManager.shared.importP12Certificate(certData, password: importPasswordInput)\n',
+                'bulk p12 import with entered password')
+    s = replace(s, '''            let signable = ALTCertificate(x509: cert, privateKey: key)
+            saveLocalCertificate(signable)
+''', '''            let signable = ALTCertificate(x509: cert, privateKey: key)
+            saveLocalCertificate(signable, preserveExistingP12: false)
+''', 'explicit private key replacement')
+    s = replace(s, '        CertificateManager.shared.saveX509Certificate(cert)\n',
+                '        CertificateManager.shared.saveX509Certificate(cert, replaceExistingP12: true)\n',
+                'explicit private key removal')
+    write(vm_path, s)
+    print('  B1u2 patched: CertificatesViewModel.swift')
+else:
+    print('  B1u2 already present:', vm_path)
+
+s = read(row_path)
+if 'TreeNB[B1u2]' not in s:
+    anchor = '''                (
+                    Text("Keys: ").font(.system(size: 10))
+                    + Text(hasPrivateKey ? "public + private" : "public").font(.system(size: 10))
+                )
+                .foregroundColor(.secondary)
+'''
+    addition = anchor + '''
+                // TreeNB[B1u2]: 切换入口直接可见，不再要求用户发现左滑或长按。
+                if hasPrivateKey && !isActive {
+                    SwiftUI.Button { viewModel.makeCertificateActive(cert) } label: {
+                        Label("使用此证书签名", systemImage: "checkmark.seal")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .tint(.green)
+                    .padding(.top, 4)
+                }
+'''
+    s = replace(s, anchor, addition, 'visible certificate switch button')
+    s = replace(s, 'Label("Activate", systemImage: "key.fill")',
+                'Label("使用此证书签名", systemImage: "key.fill")', 'context menu label')
+    write(row_path, s)
+    print('  B1u2 patched: CertificateRowView.swift')
+else:
+    print('  B1u2 already present:', row_path)
+
+s = read(active_path)
+if 'TreeNB[B1u2]' not in s:
+    anchor = '''            } else {
+                Text(viewModel.team == nil
+'''
+    addition = '''                // TreeNB[B1u2]: 明确告诉用户可见切换入口，避免依赖隐藏手势。
+                Text("可在下方证书列表点「使用此证书签名」切换。切换不会删除或吊销其他证书。")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            } else {
+                Text(viewModel.team == nil
+'''
+    s = replace(s, anchor, addition, 'active certificate hint')
+    write(active_path, s)
+    print('  B1u2 patched: ActiveCertSectionView.swift')
+else:
+    print('  B1u2 already present:', active_path)
+
+s = read(list_path)
+if 'TreeNB[B1u2]' not in s:
+    s = replace(s, 'Label("Deactivate", systemImage: "xmark.seal")',
+                'Label("停用", systemImage: "xmark.seal")', 'swipe deactivate label')
+    s = replace(s, 'Label("Activate", systemImage: "checkmark.seal")',
+                'Label("使用", systemImage: "checkmark.seal")', 'swipe activate label')
+    s = replace(s, '                            Label("停用", systemImage: "xmark.seal")\n',
+                '                            // TreeNB[B1u2]: 左滑仅作为可见按钮的补充入口。\n'
+                '                            Label("停用", systemImage: "xmark.seal")\n',
+                'swipe deactivate marker')
+    s = replace(s, '                                    Label("使用", systemImage: "checkmark.seal")\n',
+                '                                    // TreeNB[B1u2]: 左滑仅作为可见按钮的补充入口。\n'
+                '                                    Label("使用", systemImage: "checkmark.seal")\n',
+                'swipe activate marker')
+    write(list_path, s)
+    print('  B1u2 patched: CertificatesListView.swift')
+else:
+    print('  B1u2 already present:', list_path)
+
+s = read(import_path)
+if 'TreeNB[B1u2]' not in s:
+    s = replace(s, '''            let altCert = try CertificateManager.parse(account.certificateData, password: account.certificatePassword)
+            try CertificateManager.shared.setActiveCertificate(altCert)
+''', '''            // TreeNB[B1u2]: 账号备份恢复必须原样激活 p12 和原密码。
+            try CertificateManager.shared.activateStoredCertificate(p12Data: account.certificateData, password: account.certificatePassword)
+''', 'account backup raw import')
+    s = replace(s, '''        let altCert = try CertificateManager.parse(account.certificateData, password: account.certificatePassword)
+        try CertificateManager.shared.setActiveCertificate(altCert)
+''', '''        // TreeNB[B1u2]: 调试导入同样不得重新导出证书。
+        try CertificateManager.shared.activateStoredCertificate(p12Data: account.certificateData, password: account.certificatePassword)
+''', 'debug account raw import')
+    write(import_path, s)
+    print('  B1u2 patched: ImportExport.swift')
+else:
+    print('  B1u2 already present:', import_path)
+
+s = read(appleids_path)
+if 'TreeNB[B1u2]' not in s:
+    s = replace(s, '            try CertificateManager.shared.setActiveCertificate(best.certificate)\n',
+                '            // TreeNB[B1u2]: 团队匹配成功后仍原样激活本地保存的证书。\n'
+                '            try CertificateManager.shared.activateStoredCertificate(serialNumber: best.certificate.serialNumber)\n',
+                'team certificate raw activation')
+    write(appleids_path, s)
+    print('  B1u2 patched: AppleIDsViewController.swift')
+else:
+    print('  B1u2 already present:', appleids_path)
+PYB1U2
+
+grep -q 'TreeNB\[B1u2\]' "$CERT_ROW" || { echo "FATAL[B1u2]: 可见证书切换按钮未写入" >&2; exit 2; }
+grep -q 'activateStoredCertificate(serialNumber:' "$CERT_MANAGER_FILE" || { echo "FATAL[B1u2]: 原样证书切换未写入" >&2; exit 2; }
+grep -q 'setImportedCertificate' "$KEYCHAIN_FILE" || { echo "FATAL[B1u2]: 单证书密码存储未写入" >&2; exit 2; }
+ok "B1u2: 多证书可见切换，原始 p12 与密码独立保存"
+
+# ---------------------------------------------------------------------------
+# B1p. RemoteRP 主机身份持久化：让系统持续识别 TreeNB 这台可配对设备。
+# ---------------------------------------------------------------------------
+# 广播/M6 使用 pairing_file.identifier，但握手曾发送空 identifier；主机
+# altIRK 也每次重配随机生成。现在握手、广播、M6 共用同一身份，并在广播前
+# 把长期密钥与 host altIRK 写入稳定文件，配对成功后回写设备侧 altIRK。
+IDVG="$SSS/Dependencies/minimuxer/DeviceGateway/idevice/IdeviceGateway.swift"
+PAIR_MGMT="$SSS/SideStore/Views/Settings/Advanced/PairingFile/PairingFileManagementView.swift"
+[ -f "$IDVG" ] || { echo "FATAL[B1p]: 缺少 $IDVG" >&2; exit 2; }
+python3 - "$IDVG" "$PAIR_MGMT" <<'PYB1P'
+import sys
+idvg_path, pair_mgmt_path = sys.argv[1:]
+
+s = open(idvg_path, encoding='utf-8').read()
+if 'TreeNB[B1p]' not in s:
+    old = '''        var hostAltIrk = [UInt8](repeating: 0, count: 16)
+
+        verboseLog("[IdeviceGateway] startWirelessPair() calling pairable_host_prepare...")
+        let prepareErr = pairable_host_prepare(
+            hostName,
+            hostModel,
+            false,
+            &handle,
+            &serviceIdC,
+            &txtData,
+            &txtLen,
+            &hostAltIrk
+        )'''
+    new = '''        var hostAltIrk = [UInt8](repeating: 0, count: 16)
+        // TreeNB[B1p]: 稳定身份文件与最终按设备命名的配对文件分开保存。
+        let identityOutPath = resolveFinalPairingPath(
+            outPath: outPath,
+            peerName: hostName,
+            peerModel: hostModel,
+            resolveFileName: { _, _ in "TreeNB_Host_Identity.plist" }
+        )
+
+        verboseLog("[IdeviceGateway] startWirelessPair() preparing persistent pairable host identity...")
+        let prepareErr = identityOutPath.withCString { identityPath in
+            pairable_host_prepare_with_file(
+                hostName,
+                hostModel,
+                false,
+                identityPath,
+                &handle,
+                &serviceIdC,
+                &txtData,
+                &txtLen,
+                &hostAltIrk
+            )
+        }'''
+    if s.count(old) != 1:
+        raise SystemExit(f'FATAL[B1p]: prepare anchor count {s.count(old)}')
+    s = s.replace(old, new, 1)
+
+    old = '''        let acceptor = try TCPAcceptor()
+        verboseLog("[IdeviceGateway] startWirelessPair() bound listening socket on port \\(acceptor.port), invoking onReady")'''
+    new = '''        guard !identifier.isEmpty, txtRecords["identifier"] == identifier else {
+            debugLog("[IdeviceGateway] startWirelessPair() service identifier mismatch")
+            throw IdeviceGatewayError(.serviceError, reason: "Pairable host identity mismatch")
+        }
+
+        let acceptor = try TCPAcceptor()
+        verboseLog("[IdeviceGateway] startWirelessPair() bound listening socket on port \\(acceptor.port), invoking onReady")'''
+    if s.count(old) != 1:
+        raise SystemExit(f'FATAL[B1p]: TXT identity anchor count {s.count(old)}')
+    s = s.replace(old, new, 1)
+
+    old = '''        return try finalizeAndSavePairedDevice(
+            rpf: pairedRpf,
+            hostName: peerName,
+            hostModel: peerModel,
+            outPath: finalOutPath,
+            fallbackUdid: peerUdid ?? identifier,
+            initialAltIrk: hostAltIrk
+        )'''
+    new = '''        // TreeNB[B1p]: 成功握手后先把设备 altIRK 写回稳定身份，再保存展示用文件。
+        _ = try finalizeAndSavePairedDevice(
+            rpf: pairedRpf,
+            hostName: peerName,
+            hostModel: peerModel,
+            outPath: identityOutPath,
+            fallbackUdid: peerUdid ?? identifier,
+            initialAltIrk: hostAltIrk
+        )
+
+        return try finalizeAndSavePairedDevice(
+            rpf: pairedRpf,
+            hostName: peerName,
+            hostModel: peerModel,
+            outPath: finalOutPath,
+            fallbackUdid: peerUdid ?? identifier,
+            initialAltIrk: hostAltIrk
+        )'''
+    if s.count(old) != 1:
+        raise SystemExit(f'FATAL[B1p]: paired save anchor count {s.count(old)}')
+    s = s.replace(old, new, 1)
+
+    old = '''        var altIrkHex = initialAltIrk?.map { String(format: "%02x", $0) }.joined() ?? ""
+        var pairedUdid = ""
+        var parsedPairingFile: (any PairingFile)? = nil'''
+    new = '''        var hostAltIrkHex = initialAltIrk?.map { String(format: "%02x", $0) }.joined() ?? ""
+        var deviceAltIrkHex = ""
+        var pairingIdentifier = ""
+        var parsedPairingFile: (any PairingFile)? = nil'''
+    if s.count(old) != 1:
+        raise SystemExit(f'FATAL[B1p]: identity logging anchor count {s.count(old)}')
+    s = s.replace(old, new, 1)
+    old = '''                pairedUdid = plist["identifier"] as? String ?? ""
+                if let altIrkData = plist["alt_irk"] as? Data {
+                    altIrkHex = altIrkData.map { String(format: "%02x", $0) }.joined()
+                }
+                verboseLog("[IdeviceGateway] finalizeAndSavePairedDevice() parsed pairedUdid: \\(pairedUdid), altIrkHex length: \\(altIrkHex.count)")'''
+    new = '''                pairingIdentifier = plist["identifier"] as? String ?? ""
+                if let hostAltIrkData = plist["host_alt_irk"] as? Data {
+                    hostAltIrkHex = hostAltIrkData.map { String(format: "%02x", $0) }.joined()
+                }
+                if let altIrkData = plist["alt_irk"] as? Data {
+                    deviceAltIrkHex = altIrkData.map { String(format: "%02x", $0) }.joined()
+                }
+                verboseLog("[IdeviceGateway] finalizeAndSavePairedDevice() pairingIdentifier: \\(pairingIdentifier), hostAltIrk length: \\(hostAltIrkHex.count), deviceAltIrk length: \\(deviceAltIrkHex.count)")'''
+    if s.count(old) != 1:
+        raise SystemExit(f'FATAL[B1p]: altIRK logging anchor count {s.count(old)}')
+    s = s.replace(old, new, 1)
+    open(idvg_path, 'w', encoding='utf-8').write(s)
+    print('  B1p patched: IdeviceGateway.swift')
+else:
+    print('  B1p already present: IdeviceGateway.swift')
+
+s = open(pair_mgmt_path, encoding='utf-8').read()
+if 'TreeNB[B1p]' not in s:
+    replacements = [
+        ('Are you sure you want to delete this pairing file? This will remove the pairing credentials for **\\(proto.rawValue)**.',
+         '这只会删除 TreeNB 本地保存的配对文件，不会移除 iPhone 系统里的配对记录。若要取消配对，请前往「设置 → 隐私与安全性 → 开发者模式」，在配对设备列表中选择 TreeNB 并取消配对。'),
+        ('This will delete all stored pairing files (both **Lockdown** and **Remote Pairing**). You will need to re-pair or re-import a pairing file and restart openSSS.',
+         '这只会删除 TreeNB 本地保存的 Lockdown 和 Remote Pairing 文件，不会取消 iPhone 系统里的配对记录。取消系统配对请前往「设置 → 隐私与安全性 → 开发者模式」。'),
+        ('Resetting pairing files removes stored Lockdown and Remote Pairing credentials. You will need to re-pair or re-import a pairing file and restart openSSS.',
+         '这里删除的只是 TreeNB 本地配对文件。iPhone 系统里的 TreeNB 配对记录仍在「设置 → 隐私与安全性 → 开发者模式 → 配对设备」中；需要彻底解除时，请在那里选择 TreeNB 并取消配对。'),
+    ]
+    for old, new in replacements:
+        if s.count(old) != 1:
+            raise SystemExit(f'FATAL[B1p]: pairing help anchor count {s.count(old)}')
+        s = s.replace(old, new, 1)
+    s = s.replace('    private var managementSection: some View {',
+                  '    // TreeNB[B1p]: 本地文件删除不等于系统取消配对。\n    private var managementSection: some View {', 1)
+    open(pair_mgmt_path, 'w', encoding='utf-8').write(s)
+    print('  B1p patched: PairingFileManagementView.swift')
+else:
+    print('  B1p already present: PairingFileManagementView.swift')
+PYB1P
+grep -q 'pairable_host_prepare_with_file' "$IDVG" || { echo "FATAL[B1p]: 持久身份 FFI 未写入" >&2; exit 2; }
+grep -q 'TreeNB_Host_Identity.plist' "$IDVG" || { echo "FATAL[B1p]: 稳定身份文件未写入" >&2; exit 2; }
+grep -q 'TreeNB\[B1p\]' "$PAIR_MGMT" || { echo "FATAL[B1p]: 系统取消配对说明未写入" >&2; exit 2; }
+ok "B1p: RemoteRP 广播/握手/M6 身份一致，重配复用主机 altIRK"
+
 # B1t. Minimuxer FFI 生命周期串行化：修重签 AFC 堆损坏 / malloc abort
 # ---------------------------------------------------------------------------
 # 21:45 .ips 的证据是 libmalloc "pointer being freed was not allocated"，

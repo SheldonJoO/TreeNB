@@ -15,9 +15,23 @@ ROOT = Path(__file__).resolve().parents[1]
 ENGINE_NAME = "treenb-bootstrap-6c1911dd"
 ENGINE_SHA256 = "6c1911dd4a1f62f799c5e2147fc34ab121817511b6444c043dc9ffdfd8d1044c"
 ENGINE_URL = f"https://github.com/SheldonJoO/TreeNB/releases/download/v1.4.6/{ENGINE_NAME}"
-SIDEINSTALLER_IPA_NAME = "TreeNB-202611291023-unsigned.ipa"
-SIDEINSTALLER_IPA_SHA256 = "e4a07020723532c4cb79c60bc48612386587d8118796f10c36ba3a457402f4f6"
-SIDEINSTALLER_IPA_SIZE = 20955134
+CANDIDATE_IPAS = (
+    {
+        "name": "TreeNB-202611291023-unsigned.ipa",
+        "sha256": "e4a07020723532c4cb79c60bc48612386587d8118796f10c36ba3a457402f4f6",
+        "size": 20955134,
+        "version": "1.0.261129",
+        "build": "202611291023",
+    },
+    {
+        "name": "TreeNB-202611291158-unsigned.ipa",
+        "sha256": "dd541f802aeac3c2e6c8681065353cab938371b63fc5b99de603f7d3b51ef518",
+        "size": 21012124,
+        "version": "1.0.261129",
+        "build": "202611291158",
+    },
+)
+VPN_PROFILE_NAME = "TreeNB-LocalDevVPN.mobileconfig"
 
 
 def sha256(path: Path) -> str:
@@ -36,7 +50,7 @@ def main() -> None:
         default=ROOT / "build/ci-46110290309/TreeNB-202611281307-unsigned.ipa",
     )
     parser.add_argument("--engine", type=Path, default=ROOT / "bootstrap" / ENGINE_NAME)
-    parser.add_argument("--sideinstaller-ipa", type=Path, required=True)
+    parser.add_argument("--candidate-ipa", type=Path, action="append", required=True)
     args = parser.parse_args()
 
     manifest = json.loads((ROOT / "updates/latest.json").read_text(encoding="utf-8"))
@@ -71,30 +85,64 @@ def main() -> None:
         if info.get(key) != expected:
             raise SystemExit(f"IPA Info.plist does not match update manifest: {key}")
 
-    candidate = args.sideinstaller_ipa.resolve()
-    if not candidate.is_file():
-        raise SystemExit(f"SideInstaller IPA not found: {candidate}")
-    if candidate.name != SIDEINSTALLER_IPA_NAME:
-        raise SystemExit("SideInstaller IPA filename does not match the candidate build")
-    if sha256(candidate) != SIDEINSTALLER_IPA_SHA256:
-        raise SystemExit("SideInstaller IPA SHA256 mismatch")
-    if candidate.stat().st_size != SIDEINSTALLER_IPA_SIZE:
-        raise SystemExit("SideInstaller IPA size mismatch")
-    with zipfile.ZipFile(candidate) as package:
-        info_paths = [name for name in package.namelist()
-                      if re.fullmatch(r"Payload/[^/]+\.app/Info\.plist", name)]
-        if len(info_paths) != 1:
-            raise SystemExit("SideInstaller IPA must contain exactly one app")
-        candidate_info = plistlib.loads(package.read(info_paths[0]))
-    expected_candidate_info = {
-        "CFBundleIdentifier": "com.openssai.app",
-        "CFBundleShortVersionString": "1.0.261129",
-        "CFBundleVersion": "202611291023",
-        "MinimumOSVersion": "15.0",
+    candidates_by_name = {candidate["name"]: candidate for candidate in CANDIDATE_IPAS}
+    supplied_names = [path.name for path in args.candidate_ipa]
+    if len(supplied_names) != len(set(supplied_names)) or set(supplied_names) != set(candidates_by_name):
+        raise SystemExit("Candidate IPA arguments must supply each known build exactly once")
+    candidates = []
+    for argument in args.candidate_ipa:
+        candidate_path = argument.resolve()
+        expected = candidates_by_name[candidate_path.name]
+        if not candidate_path.is_file():
+            raise SystemExit(f"Candidate IPA not found: {candidate_path}")
+        if sha256(candidate_path) != expected["sha256"]:
+            raise SystemExit(f"Candidate IPA SHA256 mismatch: {candidate_path.name}")
+        if candidate_path.stat().st_size != expected["size"]:
+            raise SystemExit(f"Candidate IPA size mismatch: {candidate_path.name}")
+        with zipfile.ZipFile(candidate_path) as package:
+            info_paths = [name for name in package.namelist()
+                          if re.fullmatch(r"Payload/[^/]+\.app/Info\.plist", name)]
+            if len(info_paths) != 1:
+                raise SystemExit("Candidate IPA must contain exactly one app")
+            candidate_info = plistlib.loads(package.read(info_paths[0]))
+        expected_candidate_info = {
+            "CFBundleIdentifier": "com.openssai.app",
+            "CFBundleShortVersionString": expected["version"],
+            "CFBundleVersion": expected["build"],
+            "MinimumOSVersion": "15.0",
+        }
+        for key, value in expected_candidate_info.items():
+            if candidate_info.get(key) != value:
+                raise SystemExit(f"Candidate IPA Info.plist mismatch: {key}")
+        candidates.append(candidate_path)
+
+    profile = (ROOT / "config" / VPN_PROFILE_NAME).resolve()
+    if not profile.is_file():
+        raise SystemExit(f"VPN profile not found: {profile}")
+    profile_data = plistlib.loads(profile.read_bytes())
+    profile_payloads = profile_data.get("PayloadContent")
+    if profile_data.get("PayloadType") != "Configuration" or not isinstance(profile_payloads, list) or len(profile_payloads) != 1:
+        raise SystemExit("VPN profile must contain exactly one payload")
+    profile_payload = profile_payloads[0]
+    expected_profile = {
+        "PayloadType": "com.apple.vpn.managed",
+        "VPNType": "VPN",
+        "VPNSubType": "com.jkcoxson.LocalDevVPN",
     }
-    for key, expected in expected_candidate_info.items():
-        if candidate_info.get(key) != expected:
-            raise SystemExit(f"SideInstaller IPA Info.plist mismatch: {key}")
+    for key, value in expected_profile.items():
+        if profile_payload.get(key) != value:
+            raise SystemExit(f"VPN profile mismatch: {key}")
+    expected_provider = {
+        "RemoteAddress": "TreeNB Local Network Tunnel",
+        "ProviderBundleIdentifier": "com.jkcoxson.LocalDevVPN.TunnelProv",
+        "ProviderType": "packet-tunnel",
+    }
+    provider = profile_payload.get("VPN")
+    if not isinstance(provider, dict):
+        raise SystemExit("VPN profile is missing the VPN dictionary")
+    for key, value in expected_provider.items():
+        if provider.get(key) != value:
+            raise SystemExit(f"VPN provider mismatch: {key}")
 
     engine = args.engine.resolve()
     if not engine.is_file():
@@ -126,7 +174,9 @@ def main() -> None:
     (dist / ".nojekyll").write_text("", encoding="utf-8")
     shutil.copy2(ROOT / "bootstrap/install-v146.txt", dist / "install-v146.txt")
     shutil.copy2(ipa, dist / "downloads" / ipa.name)
-    shutil.copy2(candidate, dist / "downloads" / candidate.name)
+    for candidate_path in candidates:
+        shutil.copy2(candidate_path, dist / "downloads" / candidate_path.name)
+    shutil.copy2(profile, dist / VPN_PROFILE_NAME)
     shutil.copy2(engine, dist / ENGINE_NAME)
     for source in (ROOT / "updates").glob("*.json"):
         shutil.copy2(source, dist / "updates" / source.name)
@@ -134,6 +184,7 @@ def main() -> None:
     (dist / "_headers").write_text(
         "/downloads/*\n  Cache-Control: public, max-age=31536000, immutable\n"
         f"/{ENGINE_NAME}\n  Cache-Control: public, max-age=31536000, immutable\n"
+        f"/{VPN_PROFILE_NAME}\n  Cache-Control: no-cache\n"
         "/updates/latest.json\n  Cache-Control: no-cache\n"
         "/updates/*.json\n  Cache-Control: no-cache\n",
         encoding="utf-8",
