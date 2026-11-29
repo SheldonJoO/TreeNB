@@ -145,7 +145,7 @@ targets:
       path: config/TreeNB-Info.plist
       properties:
         CFBundleShortVersionString: "1.0.261129" # TNB_VERSION_STAMP
-        CFBundleVersion: "202611292035" # TNB_VERSION_STAMP
+        CFBundleVersion: "202611292115" # TNB_VERSION_STAMP
         CFBundleDisplayName: 树应用
         CFBundleIdentifier: com.openssai.app
         CFBundleURLTypes:
@@ -706,7 +706,7 @@ targets:
       path: config/AltWidget-Info.plist
       properties:
         CFBundleShortVersionString: "1.0.261129" # TNB_VERSION_STAMP
-        CFBundleVersion: "202611292035" # TNB_VERSION_STAMP
+        CFBundleVersion: "202611292115" # TNB_VERSION_STAMP
         CFBundleDisplayName: 树应用小组件
         CFBundleIdentifier: com.openssai.app.AltWidgetExtension
         NSExtension:

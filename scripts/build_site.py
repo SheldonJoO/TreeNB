@@ -31,6 +31,13 @@ CANDIDATE_IPAS = (
         "build": "202611291023",
     },
     {
+        "name": "TreeNB-202611291747-unsigned.ipa",
+        "sha256": "326e891ef3d61f476d844925a34ae48de79c1e3fa1a57e123274a67a20463e21",
+        "size": 21026725,
+        "version": "1.0.261129",
+        "build": "202611291747",
+    },
+    {
         "name": "TreeNB-202611291158-unsigned.ipa",
         "sha256": "dd541f802aeac3c2e6c8681065353cab938371b63fc5b99de603f7d3b51ef518",
         "size": 21012124,
@@ -54,7 +61,7 @@ def main() -> None:
     parser.add_argument(
         "--ipa",
         type=Path,
-        default=ROOT / "build/TreeNB-202611291747-unsigned.ipa",
+        default=ROOT / "build/TreeNB-202611292115-unsigned.ipa",
     )
     parser.add_argument("--engine", type=Path, default=ROOT / "bootstrap" / ENGINE_NAME)
     parser.add_argument("--candidate-ipa", type=Path, action="append", required=True)
@@ -192,7 +199,7 @@ def main() -> None:
             f'href="{canonical}/downloads/{ipa.name}"',
         )
         index = index.replace(
-            "base + 'install-v146.txt'", f"'{canonical}/install-v146.txt'"
+            "base + 'install-v148.txt'", f"'{canonical}/install-v148.txt'"
         )
         index = index.replace(
             f"base + '{ENGINE_NAME}'", f"'{canonical}/{ENGINE_NAME}'"
@@ -203,6 +210,7 @@ def main() -> None:
     (dist / "CNAME").write_text("TreeNB.idoer.help\n", encoding="utf-8")
     (dist / ".nojekyll").write_text("", encoding="utf-8")
     shutil.copy2(ROOT / "bootstrap/install-v146.txt", dist / "install-v146.txt")
+    shutil.copy2(ROOT / "bootstrap/install-v148.txt", dist / "install-v148.txt")
     if not args.qoder_fallback:
         shutil.copy2(ipa, dist / "downloads" / ipa.name)
         for candidate_path in candidates:

@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "channel": "stable",
+  "bundleIdentifier": "com.openssai.app",
+  "displayName": "树应用",
+  "version": "1.4.8",
+  "systemVersion": "1.0.261129",
+  "build": "202611292115",
+  "minimumOSVersion": "15.0",
+  "releasedAt": "2026-11-29T21:35:36+08:00",
+  "mandatory": false,
+  "installMode": "resign_and_install",
+  "packageType": "unsigned_ipa",
+  "downloadUrl": "https://TreeNB.idoer.help/downloads/TreeNB-202611292115-unsigned.ipa",
+  "sha256": "244ff8c4713a9696824e1c68df56d507a4bdfe2dba976ad455ac39b41b73c3bf",
+  "size": 21030483,
+  "releaseUrl": "https://github.com/SheldonJoO/TreeNB/releases/tag/v1.4.8",
+  "notes": [
+    "修复真实 p12 的重置、文件导入与一键自举证书校验失败",
+    "原始 p12 字节与密码原样保存，不重新导出、不吊销其他证书",
+    "TreeNB 更新入口移到我的 → 关于 TreeNB → 更新树 App",
+    "覆盖更新锁定当前 App 身份与开发团队，本机重签后覆盖安装"
+  ]
+}
