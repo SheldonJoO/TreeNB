@@ -38,7 +38,8 @@ img { max-width: 100%; height: auto; }
 .shell { width: min(1220px, 100%); margin: auto; position: relative; }
 .site-header { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 70px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .brand { display: inline-flex; align-items: center; gap: 11px; color: var(--ink); text-decoration: none; min-width: 0; }
-.brand-mark { display: grid; place-items: center; width: 38px; height: 38px; flex: 0 0 38px; border: 1px solid var(--line-bright); border-radius: 10px; background: rgba(85,255,136,.05); color: var(--green); font: 700 18px/1 var(--mono); }
+.brand-mark { display: block; width: 38px; height: 38px; flex: 0 0 38px; overflow: hidden; border: 1px solid var(--line-bright); border-radius: 10px; background: var(--bg); }
+.brand-mark img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .brand strong { display: block; font-size: 17px; letter-spacing: .01em; }
 .brand small { display: block; color: var(--muted); font: 10px/1.4 var(--mono); letter-spacing: .09em; }
 .nav-toggle { display: none; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; border: 1px solid var(--line); background: transparent; color: var(--green-soft); cursor: pointer; }
