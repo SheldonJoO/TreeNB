@@ -17,6 +17,13 @@ ENGINE_SHA256 = "6c1911dd4a1f62f799c5e2147fc34ab121817511b6444c043dc9ffdfd8d1044
 ENGINE_URL = f"https://github.com/SheldonJoO/TreeNB/releases/download/v1.4.6/{ENGINE_NAME}"
 CANDIDATE_IPAS = (
     {
+        "name": "TreeNB-202611281307-unsigned.ipa",
+        "sha256": "e44908407e6ef9219484d99519331421a76d9e71ce7c65d44ed3125bddcd8649",
+        "size": 20940372,
+        "version": "1.0.261128",
+        "build": "202611281307",
+    },
+    {
         "name": "TreeNB-202611291023-unsigned.ipa",
         "sha256": "e4a07020723532c4cb79c60bc48612386587d8118796f10c36ba3a457402f4f6",
         "size": 20955134,
