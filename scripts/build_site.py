@@ -15,6 +15,9 @@ ROOT = Path(__file__).resolve().parents[1]
 ENGINE_NAME = "treenb-bootstrap-6c1911dd"
 ENGINE_SHA256 = "6c1911dd4a1f62f799c5e2147fc34ab121817511b6444c043dc9ffdfd8d1044c"
 ENGINE_URL = f"https://github.com/SheldonJoO/TreeNB/releases/download/v1.4.6/{ENGINE_NAME}"
+SIDEINSTALLER_IPA_NAME = "TreeNB-202611291023-unsigned.ipa"
+SIDEINSTALLER_IPA_SHA256 = "e4a07020723532c4cb79c60bc48612386587d8118796f10c36ba3a457402f4f6"
+SIDEINSTALLER_IPA_SIZE = 20955134
 
 
 def sha256(path: Path) -> str:
@@ -33,6 +36,7 @@ def main() -> None:
         default=ROOT / "build/ci-46110290309/TreeNB-202611281307-unsigned.ipa",
     )
     parser.add_argument("--engine", type=Path, default=ROOT / "bootstrap" / ENGINE_NAME)
+    parser.add_argument("--sideinstaller-ipa", type=Path, required=True)
     args = parser.parse_args()
 
     manifest = json.loads((ROOT / "updates/latest.json").read_text(encoding="utf-8"))
@@ -67,6 +71,31 @@ def main() -> None:
         if info.get(key) != expected:
             raise SystemExit(f"IPA Info.plist does not match update manifest: {key}")
 
+    candidate = args.sideinstaller_ipa.resolve()
+    if not candidate.is_file():
+        raise SystemExit(f"SideInstaller IPA not found: {candidate}")
+    if candidate.name != SIDEINSTALLER_IPA_NAME:
+        raise SystemExit("SideInstaller IPA filename does not match the candidate build")
+    if sha256(candidate) != SIDEINSTALLER_IPA_SHA256:
+        raise SystemExit("SideInstaller IPA SHA256 mismatch")
+    if candidate.stat().st_size != SIDEINSTALLER_IPA_SIZE:
+        raise SystemExit("SideInstaller IPA size mismatch")
+    with zipfile.ZipFile(candidate) as package:
+        info_paths = [name for name in package.namelist()
+                      if re.fullmatch(r"Payload/[^/]+\.app/Info\.plist", name)]
+        if len(info_paths) != 1:
+            raise SystemExit("SideInstaller IPA must contain exactly one app")
+        candidate_info = plistlib.loads(package.read(info_paths[0]))
+    expected_candidate_info = {
+        "CFBundleIdentifier": "com.openssai.app",
+        "CFBundleShortVersionString": "1.0.261129",
+        "CFBundleVersion": "202611291023",
+        "MinimumOSVersion": "15.0",
+    }
+    for key, expected in expected_candidate_info.items():
+        if candidate_info.get(key) != expected:
+            raise SystemExit(f"SideInstaller IPA Info.plist mismatch: {key}")
+
     engine = args.engine.resolve()
     if not engine.is_file():
         engine.parent.mkdir(parents=True, exist_ok=True)
@@ -97,6 +126,7 @@ def main() -> None:
     (dist / ".nojekyll").write_text("", encoding="utf-8")
     shutil.copy2(ROOT / "bootstrap/install-v146.txt", dist / "install-v146.txt")
     shutil.copy2(ipa, dist / "downloads" / ipa.name)
+    shutil.copy2(candidate, dist / "downloads" / candidate.name)
     shutil.copy2(engine, dist / ENGINE_NAME)
     for source in (ROOT / "updates").glob("*.json"):
         shutil.copy2(source, dist / "updates" / source.name)

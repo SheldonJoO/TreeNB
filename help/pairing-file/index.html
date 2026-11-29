@@ -85,6 +85,15 @@
             <li><b>保持运行：</b>配对期间保持 Open Minis 在前台，不要关闭静音播放器。</li>
           </ol>
           <p>详细操作和下载入口见 <a href="../../#install">安装工作台</a>。</p>
+          <h3>追加：SideInstaller 2.2+ 自定义 IPA</h3>
+          <p>原有 Open Minis 与电脑配对步骤保持不变。新增路径使用 SideInstaller 的 Custom IPA 功能导入 <code>TreeNB-202611291023-unsigned.ipa</code>；该文件是候选包，没有替换正式更新清单中的 1307，也尚未包含 App 内更新客户端。</p>
+          <ol class="steps">
+            <li><b>安装官方 SideInstaller。</b>只从 <a href="https://sideinstaller.net/install.html">sideinstaller.net</a> 或 <a href="https://github.com/FrizzleM/SideInstaller">官方仓库</a> 获取，避免重签名副本。</li>
+            <li><b>判断系统路径。</b>iOS 27+ 可设备端配对；iOS 26.4–26.7 需要一次远程配对文件；iOS 17.4–26.3（包括 iOS 18）需要一次电脑生成的配对文件。</li>
+            <li><b>导入 TreeNB。</b>在 iPhone 打开 <a href="../../#sideinstaller">新增安装入口</a>，点击“用 SideInstaller 安装”；若未自动跳转，使用 HTTPS 备用入口或先在 SideInstaller 中选择 Install IPA from URL。</li>
+            <li><b>核对文件。</b>候选包大小为 20,955,134 字节，SHA256 为 <code>e4a07020723532c4cb79c60bc48612386587d8118796f10c36ba3a457402f4f6</code>。</li>
+          </ol>
+          <div class="notice"><strong>iOS 18+ 仍可能需要电脑。</strong>SideInstaller 支持的最低系统是 iOS 17.4；iOS 18 首次配对仍需电脑。低于 iOS 17.4 时请继续使用本页原有路径。</div>
         </section>
 
         <section class="doc-section" id="replace">

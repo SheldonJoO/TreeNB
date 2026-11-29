@@ -946,6 +946,28 @@ else
   warn "未找到 $UDALT，跳过 Anisette 默认值修改"
 fi
 
+# Pairing help stays on TreeNB's own documentation.
+APPCONSTANTS="$SSS/SideStore/AppConstants.swift"
+if [ -f "$APPCONSTANTS" ]; then
+  python3 - "$APPCONSTANTS" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+old = 'https://docs.sidestore.io/docs/advanced/pairing-file'
+new = 'https://treenb.idoer.help/help/pairing-file/'
+s = s.replace(old, new)
+if new not in s:
+    raise SystemExit('FATAL: TreeNB pairing documentation URL missing')
+open(p, 'w', encoding='utf-8').write(s)
+PY
+  grep -q 'https://treenb.idoer.help/help/pairing-file/' "$APPCONSTANTS" \
+    || { echo "FATAL: TreeNB pairing help URL was not applied" >&2; exit 2; }
+  ok "配对帮助链接已切换到 TreeNB 文档"
+else
+  echo "FATAL: missing $APPCONSTANTS" >&2
+  exit 2
+fi
+
 # B1e. 设置 → 高级设置：加入"屏蔽 iOS 更新"入口（复用 storyboard section 富余 cell[12]）
 # ---------------------------------------------------------------------------
 SETTINGS="$SSS/AltStore/Settings/SettingsViewController.swift"
@@ -3037,6 +3059,96 @@ grep -q '安装安卓 APK' "$ROOT/Sources/Container/ContainerRootView.swift" \
 grep -q 'HuskyAPKView()' "$ROOT/Sources/Container/ContainerRootView.swift" \
   || { echo "FATAL[Husky]: ContainerRootView 未挂载 HuskyAPKView" >&2; exit 3; }
 ok "安卓 APK 入口已在树🌲应用 Tab 加号（已校验）"
+
+# ---------------------------------------------------------------------------
+# C3. TreeNB 在线更新与配对状态补充
+# ---------------------------------------------------------------------------
+for source in TNBAppUpdate.swift TNBAppUpdateView.swift; do
+  [ -f "$ROOT/Sources/Container/$source" ] \
+    || { echo "FATAL[Update]: 缺少 $source" >&2; exit 3; }
+done
+grep -q 'showAppUpdate = true' "$TOOLBAR" \
+  || { echo "FATAL[Update]: 更新入口未进入右侧菜单" >&2; exit 3; }
+grep -q 'TNBAppUpdateView()' "$TOOLBAR" \
+  || { echo "FATAL[Update]: 更新页面未挂载" >&2; exit 3; }
+
+PAIRING_MODEL="$SSS/SideStore/Views/Settings/Advanced/PairingFile/PairingFileManagementViewModel.swift"
+WIRELESS_SERVICE="$SSS/Dependencies/minimuxer/Sources/Services/WirelessPairService.swift"
+INSTALL_OPERATION="$SSS/SideStore/Core/Operations/PipelineOperations/InstallAppOperation.swift"
+for source in "$PAIRING_MODEL" "$WIRELESS_SERVICE" "$INSTALL_OPERATION"; do
+  [ -f "$source" ] || { echo "FATAL[Update]: 缺少配对/安装源码 $source" >&2; exit 3; }
+done
+python3 - "$PAIRING_MODEL" "$WIRELESS_SERVICE" "$INSTALL_OPERATION" <<'PYC3'
+import sys
+
+pairing_path, wireless_path, install_path = sys.argv[1:]
+
+p = pairing_path
+s = open(p, encoding='utf-8').read()
+old = '''    public func refresh() {
+        activeProtocol = PairingFileManager.shared.activeProtocol
+        preferredProtocol = PairingFileManager.shared.preferredProtocol
+    }
+'''
+new = '''    public func refresh() {
+        let manager = PairingFileManager.shared
+        // TreeNB[C3]: before minimuxer starts, only the persisted protocol and file are authoritative.
+        let runtimeProtocol = manager.activeProtocol
+        if runtimeProtocol == .unknown {
+            activeProtocol = [manager.persistedActiveProtocol, manager.preferredProtocol]
+                .compactMap { $0 }
+                .first(where: { manager.hasPairingFile(for: $0) }) ?? .unknown
+        } else {
+            activeProtocol = runtimeProtocol
+        }
+        preferredProtocol = manager.preferredProtocol
+    }
+'''
+if 'TreeNB[C3]' not in s:
+    if old not in s:
+        raise SystemExit('FATAL[Update]: PairingFileManagementViewModel.refresh 锚点未找到')
+    s = s.replace(old, new, 1)
+    open(p, 'w', encoding='utf-8').write(s)
+
+p = wireless_path
+s = open(p, encoding='utf-8').read()
+old = '''        stopAdvertising()
+        let service = NetService(
+'''
+new = '''        stopAdvertising()
+        // TreeNB[C3]: UUID remains the Bonjour instance identity; only the
+        // human-readable TXT brand is normalized for TreeNB's pairing UI.
+        var txt = txt
+        txt["name"] = Data(MinimuxerConstants.defaultHostName.utf8)
+        let service = NetService(
+'''
+if 'TreeNB[C3]' not in s:
+    if old not in s:
+        raise SystemExit('FATAL[Update]: WirelessPairService.startAdvertising 锚点未找到')
+    s = s.replace(old, new, 1)
+    open(p, 'w', encoding='utf-8').write(s)
+
+p = install_path
+s = open(p, encoding='utf-8').read()
+old = '''            let isSelfReinstall = !isDifferentSideStore &&
+                                   installedApp.storeApp?.bundleIdentifier.range(of: Bundle.Info.appbundleIdentifier) != nil
+'''
+new = '''            // TreeNB[C3]: a downloaded self-update has no storeApp; match the explicit target instead.
+            let isSelfReinstall = !isDifferentSideStore &&
+                                   (self.context.targetBundleIdentifier == Bundle.Info.appbundleIdentifier ||
+                                    installedApp.storeApp?.bundleIdentifier.range(of: Bundle.Info.appbundleIdentifier) != nil)
+'''
+if 'TreeNB[C3]' not in s:
+    if old not in s:
+        raise SystemExit('FATAL[Update]: InstallAppOperation.isSelfReinstall 锚点未找到')
+    s = s.replace(old, new, 1)
+    open(p, 'w', encoding='utf-8').write(s)
+PYC3
+for source in "$PAIRING_MODEL" "$WIRELESS_SERVICE" "$INSTALL_OPERATION"; do
+  grep -q 'TreeNB\[C3\]' "$source" \
+    || { echo "FATAL[Update]: C3 补丁未写入 $source" >&2; exit 4; }
+done
+ok "在线更新入口、Lockdown 持久状态、配对品牌 TXT 与自更新识别已就绪"
 
 # ---------------------------------------------------------------------------
 # D. 身份归一：bundle id / App Group（报告 §3.6）
