@@ -594,7 +594,7 @@ for f in upstream/openSSS/AltStore/Core/Components/Keychain.swift \
          upstream/openSSS/SideStore/Utils/importexport/ImportExport.swift \
          upstream/openSSS/AltStore/Shell/AppleIDsViewController.swift; do
   grep -q 'TreeNB\[B1w\]' "$f" || {
-    echo "致命错误: 多账号保险库补丁未注入 $f。" >&2; exit 1
+    echo "致命错误: 多账号保险库补丁未注入 ${f}。" >&2; exit 1
   }
 done
 grep -q 'TreeNB\[B1w2\]' upstream/openSSS/AltStore/Shell/AppleIDsViewController.swift || {
@@ -617,7 +617,7 @@ B1U2_APPLEIDS="upstream/openSSS/AltStore/Shell/AppleIDsViewController.swift"
 for f in "$B1U2_KEYCHAIN" "$B1U2_MANAGER" "$B1U2_VM" "$B1U2_ROW" \
          "$B1U2_ACTIVE" "$B1U2_LIST" "$B1U2_IMPORT" "$B1U2_APPLEIDS"; do
   grep -q 'TreeNB\[B1u2\]' "$f" || {
-    echo "致命错误: 多证书切换补丁未写入 $f。" >&2; exit 1;
+    echo "致命错误: 多证书切换补丁未写入 ${f}。" >&2; exit 1;
   }
 done
 grep -q 'Label("使用此证书签名", systemImage: "checkmark.seal")' "$B1U2_ROW" || {
@@ -729,7 +729,7 @@ fi
 for marker in 'TNB_FFI_GUARD_B1ERR' 'guest-launch.log' 'sideload.log' 'TreeNB.OperationError' 'sideload.' 'zhuxiandong@gmail.com' 'code signature invalid' '使用此证书签名'; do
   grep -q "$marker" "$TNB_FFI_STRINGS" || {
     rm -f "$TNB_FFI_STRINGS"
-    echo "致命错误: 主二进制缺少诊断/修复标记 $marker。" >&2; exit 1
+    echo "致命错误: 主二进制缺少诊断/修复标记 ${marker}。" >&2; exit 1
   }
 done
 rm -f "$TNB_FFI_STRINGS"
@@ -740,7 +740,7 @@ for f in upstream/openSSS/SideStore/Core/BackgroundServices/BackgroundAudioServi
          upstream/openSSS/SideStore/Core/BackgroundServices/BackgroundLocationService.swift \
          upstream/openSSS/SideStore/Core/BackgroundServices/BackgroundService.swift; do
   grep -q 'TreeNB\[B1y\]' "$f" || {
-    echo "致命错误: 启动期 CoreLocation 防闪退补丁未写入 $f。" >&2; exit 1
+    echo "致命错误: 启动期 CoreLocation 防闪退补丁未写入 ${f}。" >&2; exit 1
   }
 done
 if [ -f "build/idevice-src/idevice/src/services/afc/packet.rs" ]; then
@@ -759,7 +759,7 @@ grep -q 'showDiagnostics' "$ROOT_VIEW" || {
 }
 for marker in 'recordGuestDiagnostic' 'recordSideloadDiagnostic' 'recordGuestError' 'recordSideloadError' 'clearGuestLog' 'clearSideloadLog' 'zhuxiandong@gmail.com'; do
   grep -q "$marker" "$ENGINE_SRC" "$DIAG_SRC" || {
-    echo "致命错误: guest 独立日志/反馈链路缺少 $marker。" >&2; exit 1
+    echo "致命错误: guest 独立日志/反馈链路缺少 ${marker}。" >&2; exit 1
   }
 done
 LOGGED_ERROR_SRC="upstream/openSSS/AltStore/Core/Model/LoggedError.swift"
@@ -789,7 +789,7 @@ if [ -f "$BOOTMGR_SRC" ]; then
   fi
   echo "  B1j 启动期防闪退校验通过（无强制设备往返）"
 else
-  echo "警告: 找不到 $BOOTMGR_SRC，跳过 B1j 校验" >&2
+  echo "警告: 找不到 ${BOOTMGR_SRC}，跳过 B1j 校验" >&2
 fi
 
 echo "==> [2/4] 移除签名残留（无签名包）"
