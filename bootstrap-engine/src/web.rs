@@ -12,6 +12,8 @@ use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
 const UI_HTML: &str = include_str!("ui.html");
+const MAX_HEADER_BYTES: usize = 64 * 1024;
+const MAX_BODY_BYTES: usize = 64 * 1024;
 
 /// 证书选择器里的一项：serial 用于吊销，label 用于展示。
 #[derive(Clone, Serialize)]
@@ -86,7 +88,7 @@ impl WebUI {
     pub async fn start() -> std::io::Result<Arc<Self>> {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let port = listener.local_addr()?.port();
-        let token = random_token();
+        let token = random_token()?;
         let url = format!("http://127.0.0.1:{}/{}/", port, token);
         let ui = Arc::new(Self {
             url,
@@ -202,14 +204,11 @@ impl WebUI {
     }
 }
 
-fn random_token() -> String {
-    // /dev/urandom is available inside the Open Minis container.
+fn random_token() -> std::io::Result<String> {
+    use std::io::Read as _;
     let mut buf = [0u8; 16];
-    if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
-        use std::io::Read;
-        let _ = f.read_exact(&mut buf);
-    }
-    buf.iter().map(|b| format!("{:02x}", b)).collect()
+    std::fs::File::open("/dev/urandom")?.read_exact(&mut buf)?;
+    Ok(buf.iter().map(|b| format!("{:02x}", b)).collect())
 }
 
 async fn serve(
@@ -230,7 +229,7 @@ async fn serve(
             header_end = p + 4;
             break;
         }
-        if raw.len() > 64 * 1024 {
+        if raw.len() > MAX_HEADER_BYTES {
             return Ok(());
         }
     }
@@ -246,21 +245,28 @@ async fn serve(
     let base = format!("/{}/", token);
     let route = path.strip_prefix(&base).unwrap_or("!!invalid!!");
 
-    let content_length = head
-        .lines()
-        .find(|l| l.to_ascii_lowercase().starts_with("content-length:"))
-        .and_then(|l| l.split(':').nth(1))
-        .and_then(|v| v.trim().parse::<usize>().ok())
-        .unwrap_or(0);
+    let mut lengths = head.lines().filter_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.eq_ignore_ascii_case("content-length")
+            .then(|| value.trim().parse::<usize>())
+    });
+    let content_length = match lengths.next() {
+        None => 0,
+        Some(Ok(value)) if value <= MAX_BODY_BYTES && lengths.next().is_none() => value,
+        Some(_) => return Ok(()),
+    };
 
     while raw.len() < header_end + content_length {
         let n = socket.read(&mut tmp).await?;
         if n == 0 {
-            break;
+            return Ok(());
         }
         raw.extend_from_slice(&tmp[..n]);
+        if raw.len() > MAX_HEADER_BYTES + MAX_BODY_BYTES {
+            return Ok(());
+        }
     }
-    let body = &raw[header_end..header_end + content_length.min(raw.len() - header_end)];
+    let body = &raw[header_end..header_end + content_length];
 
     let (status_line, content_type, payload) = if route == "!!invalid!!" {
         ("HTTP/1.1 404 Not Found", "text/plain; charset=utf-8", "not found".into())

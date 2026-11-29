@@ -21,6 +21,7 @@ final class HuskyGameView: UIView {
     private let scale: CGFloat
 
     private var launched = false
+    private var launchGeneration = 0
     private var pointers: [ObjectIdentifier: Int32] = [:]
 
     /// 退出游戏（三指点击）回调。
@@ -69,13 +70,9 @@ final class HuskyGameView: UIView {
     }
 
     private func launch() {
+        launchGeneration += 1
+        let generation = launchGeneration
         let engineObj = HuskyEngine.shared
-        // 已经在跑同一个游戏则直接恢复。
-        if engineObj.state == HuskyState.running, engineObj.loadedAPK == apk {
-            engineObj.setPaused(false)
-            onReady?()
-            return
-        }
         if engineObj.state != HuskyState.idle {
             engineObj.unload()
         }
@@ -108,7 +105,7 @@ final class HuskyGameView: UIView {
             let result = store.prepareAOT(apkPaths: allAPKs)
             let warning = result.error
             DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
+                guard let self, self.launchGeneration == generation else { return }
                 if result.ready < 0 {
                     // 转换彻底失败：没有可执行内存，游戏必定起不来，别盲目 launch。
                     self.onStatus?(warning ?? "原生库转换失败，无法启动")
@@ -125,16 +122,32 @@ final class HuskyGameView: UIView {
                 let w = Int32(size.width * renderScale)
                 let h = Int32(size.height * renderScale)
                 let layerPtr = Unmanaged.passUnretained(self.layer).toOpaque()
-                _ = engineObj.launchAPK(apkPath, engine: gameEngine, dataDir: gameDataDir,
-                                        metalLayer: layerPtr, width: w, height: h,
-                                        anglePath: angle, caPath: ca)
-                self.onReady?()
+                let started = engineObj.launchAPK(apkPath, engine: gameEngine, dataDir: gameDataDir,
+                                                  metalLayer: layerPtr, width: w, height: h,
+                                                  anglePath: angle, caPath: ca)
+                if started {
+                    self.onReady?()
+                } else {
+                    self.launched = false
+                    self.onStatus?("游戏启动失败，请返回后重试；若反复失败，请查看错误日志。")
+                }
             }
         }
     }
 
     func pause() { HuskyEngine.shared.setPaused(true) }
     func resume() { HuskyEngine.shared.setPaused(false) }
+
+    func stop() {
+        launchGeneration += 1
+        let engineObj = HuskyEngine.shared
+        if engineObj.state != HuskyState.idle, engineObj.loadedAPK == apk {
+            engineObj.unload()
+        }
+        pointers.removeAll()
+    }
+
+    deinit { stop() }
 
     // MARK: - 触摸
 

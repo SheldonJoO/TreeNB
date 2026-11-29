@@ -31,7 +31,7 @@
 - `Sources/Bridge/LCEngineEntry.m:453`：冷启动接管、15 秒新鲜度、元数据校验和失败回落。
 - `Sources/Bridge/LCEngineEntry.m:609`：容器点击入口、选择状态写入和重启请求。
 - `scripts/patch_upstream.sh:710`：把接管点前移到 `UIApplicationMain` 之前，避免宿主 UIApplication 单例与 guest 再次初始化冲突。
-- `Sources/UI/TNBFlickerGuard.swift:30` 与 `Sources/UI/TreeLaunchOverlay.swift:14`：当前进程内遮罩。
+- `Sources/UI/TNBFlickerGuard.swift` 与 `Sources/UI/TreeLaunchOverlay.swift`：历史进程内遮罩，现已删除且禁止重新引入。
 
 ### 2.2 上游重启实现的风险
 
@@ -47,7 +47,7 @@
 
 ### 3.1 不能靠加厚 UIWindow 遮罩根治
 
-`TNBFlickerGuard` 和 `TreeLaunchOverlay` 都只存在于当前进程。`SIGKILL` 后其内存和 UIWindow 一起消失，无法覆盖下一次冷启动。
+历史上的 `TNBFlickerGuard` 和 `TreeLaunchOverlay` 都只存在于当前进程。`SIGKILL` 后其内存和 UIWindow 一起消失，无法覆盖下一次冷启动；两处实现已删除。
 
 继续增加遮罩时长、层级或淡出动画，只能延长“正在切换”，不能修复失败回落，还违反“禁止闪屏遮罩”的基线。
 

@@ -1,10 +1,8 @@
 # TreeNB (TreeNewBee2 / 🌲树应用) 构建流水线
 #
 # 关键决策：
-#   - 仓库必须是 PUBLIC —— GitHub 对 public repo 的 standard runners 免费且无限，
-#     macOS 15 Intel runner 不消耗 private repo 的分钟额度。
-#   - 用 macos-15-intel（4 核 / 14GB），不用 macos-15 (M1/7GB)：
-#     openSSS + LC 混合 Swift/MachO 项目内存吃紧，7GB 容易 OOM。
+#   - 固定 macos-26 + Xcode 26；public 仓库使用免费标准 runner。
+#   - 链接保留 -ld_classic，禁止切换到 Xcode 27。
 #   - 签名密钥全部走 GitHub Secrets，绝不硬编码；签名步骤只在 tag/release 触发，
 #     PR 和 push 只做无签名 archive 验证（保护 secrets）。
 
@@ -30,8 +28,8 @@ on:
 
 # 并发控制：同一分支只跑最新一次，省时间也省排队
 concurrency:
-  group: treenb-${{ github.ref }}
-  cancel-in-progress: true
+  group: treenb-release-${{ github.event.release.tag_name || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'release' }}
 
 env:
   SCHEME: TreeNB-App
@@ -41,7 +39,7 @@ env:
 jobs:
   build:
     name: Archive (unsigned)
-    runs-on: macos-15-intel
+    runs-on: macos-26
     timeout-minutes: 90
     steps:
       - name: Checkout
@@ -50,11 +48,13 @@ jobs:
           submodules: recursive
           fetch-depth: 1
 
-      # macos-15-intel 默认 Xcode 就是 16.4（项目所需版本），显式锁定避免漂移
-      - name: Select Xcode 16.4
-        uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: '16.4'
+      - name: Verify Xcode 26 toolchain
+        run: |
+          xcodebuild -version
+          xcodebuild -version | grep -Eq '^Xcode 26\.'
+          xcrun --sdk iphoneos --show-sdk-path
+          rustc --version
+          rustup target list --installed | grep -q aarch64-apple-ios || rustup target add aarch64-apple-ios
 
       - name: Cache SPM packages
         uses: actions/cache@v4
@@ -66,18 +66,6 @@ jobs:
       # 工程由 xcodegen 描述，避免手点 pbxproj
       - name: Install xcodegen
         run: brew install xcodegen
-
-      # 自编译带 location_simulation 的 IDevice 需要 Rust 工具链（CI runner 不保证预装）。
-      # 用国内镜像避免runner偶发的 static.rust-lang.org TLS 抖动；macos-15-intel 是 x86_64 host。
-      - name: Install Rust toolchain (for IDevice location_simulation build)
-        run: |
-          export RUSTUP_DIST_SERVER="https://mirrors.tuna.tsinghua.edu.cn/rustup"
-          export RUSTUP_UPDATE_ROOT="https://mirrors.tuna.tsinghua.edu.cn/rustup/rustup"
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o /tmp/rustup-init.sh
-          sh /tmp/rustup-init.sh -y --profile minimal --default-toolchain stable
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          "$HOME/.cargo/bin/rustup" target add aarch64-apple-ios
-          "$HOME/.cargo/bin/rustc" --version
 
       # 拉上游源码 → 自编译 IDevice(定位符号) → 打单包补丁 → OpenSSL → xcodegen generate
       - name: Prepare dependencies & generate project
@@ -101,6 +89,9 @@ jobs:
             -sdk iphoneos -arch arm64 \
             -configuration Release \
             -derivedDataPath "$DERIVED_DATA" \
+            -disableAutomaticPackageResolution \
+            -onlyUsePackageVersionsFromResolvedFile \
+            OTHER_LDFLAGS='$(inherited) -ld_classic' \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee build/xcodebuild-archive.log
 
       # 公开仓库的匿名访客看不到 Actions 原始日志；把编译错误以 annotation 形式暴露出来，
@@ -131,12 +122,110 @@ jobs:
       - name: Assemble unsigned IPA
         run: ./scripts/assemble_ipa.sh
 
+      - name: Bind artifact identity
+        env:
+          SPIKE: ${{ inputs.spike }}
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import plistlib
+          import re
+          import subprocess
+          import zipfile
+          from pathlib import Path
+
+          archive = Path(os.environ["ARCHIVE_PATH"])
+          apps = list((archive / "Products/Applications").glob("*.app"))
+          if len(apps) != 1:
+              raise SystemExit("Archive must contain exactly one app")
+          app = apps[0]
+          info = plistlib.loads((app / "Info.plist").read_bytes())
+          executable = info["CFBundleExecutable"]
+          uuid_pattern = re.compile(r"\b[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\b")
+
+          def binary_uuid(binary):
+              output = subprocess.check_output(["dwarfdump", "--uuid", str(binary)], text=True)
+              uuids = set(uuid_pattern.findall(output))
+              if len(uuids) != 1:
+                  raise SystemExit(f"Expected one UUID for {binary}")
+              return uuids.pop()
+
+          main_uuid = binary_uuid(app / executable)
+          dsym = archive / "dSYMs" / f"{app.name}.dSYM" / "Contents/Resources/DWARF" / executable
+          if not dsym.is_file() or binary_uuid(dsym) != main_uuid:
+              raise SystemExit("Main app dSYM UUID does not match")
+          extension_uuids = {}
+          for extension in (app / "PlugIns").glob("*.appex"):
+              extension_info = plistlib.loads((extension / "Info.plist").read_bytes())
+              extension_uuids[extension.name] = binary_uuid(extension / extension_info["CFBundleExecutable"])
+
+          ipas = list(Path("build").glob("*-unsigned.ipa"))
+          if len(ipas) != 1:
+              raise SystemExit("Expected exactly one unsigned IPA")
+          ipa = ipas[0]
+          with zipfile.ZipFile(ipa) as package:
+              package_info = plistlib.loads(package.read(f"Payload/{app.name}/Info.plist"))
+          for key in ("CFBundleIdentifier", "CFBundleShortVersionString", "CFBundleVersion", "MinimumOSVersion"):
+              if package_info.get(key) != info.get(key):
+                  raise SystemExit(f"IPA Info.plist mismatch: {key}")
+          if ipa.name != f"TreeNB-{info['CFBundleVersion']}-unsigned.ipa":
+              raise SystemExit("IPA filename does not match CFBundleVersion")
+          digest = hashlib.sha256(ipa.read_bytes()).hexdigest()
+          update_manifest = json.loads(Path("updates/latest.json").read_text())
+          marketing_version = update_manifest.get("version")
+          if not isinstance(marketing_version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", marketing_version):
+              raise SystemExit("updates/latest.json must declare a numeric marketing version")
+          if update_manifest.get("bundleIdentifier") != info["CFBundleIdentifier"]:
+              raise SystemExit("Update manifest bundle identifier does not match IPA")
+          artifact_kind = "spike" if os.environ.get("SPIKE") == "true" else "unsigned"
+          if os.environ.get("EVENT_NAME") == "release":
+              expected_manifest = {
+                  "systemVersion": info["CFBundleShortVersionString"],
+                  "build": info["CFBundleVersion"],
+                  "minimumOSVersion": info["MinimumOSVersion"],
+                  "packageType": "unsigned_ipa",
+                  "sha256": digest,
+                  "size": ipa.stat().st_size,
+              }
+              for key, expected in expected_manifest.items():
+                  if update_manifest.get(key) != expected:
+                      raise SystemExit(f"Update manifest does not match release IPA: {key}")
+              if os.environ.get("RELEASE_TAG") != f"v{marketing_version}":
+                  raise SystemExit("Release tag does not match update manifest version")
+          metadata = {
+              "schemaVersion": 1,
+              "artifactKind": artifact_kind,
+              "sourceCommit": os.environ["GITHUB_SHA"],
+              "workflow": ".github/workflows/build.yml",
+              "runId": os.environ["GITHUB_RUN_ID"],
+              "version": info["CFBundleShortVersionString"],
+              "marketingVersion": marketing_version,
+              "build": info["CFBundleVersion"],
+              "bundleIdentifier": info["CFBundleIdentifier"],
+              "minimumOSVersion": info["MinimumOSVersion"],
+              "sha256": digest,
+              "size": ipa.stat().st_size,
+              "mainUUID": main_uuid,
+              "extensionUUIDs": extension_uuids,
+          }
+          Path("build/artifact-metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
+          Path("build/SHA256SUMS.txt").write_text(f"{digest}  {ipa.name}\n")
+          PY
+
       - name: Upload unsigned artifact
         uses: actions/upload-artifact@v4
         with:
           # Spike 包与正式包分开命名，避免下载错
           name: TreeNB-${{ inputs.spike == true && 'spike' || 'unsigned' }}
-          path: build/*.ipa
+          path: |
+            build/*.ipa
+            build/SHA256SUMS.txt
+            build/artifact-metadata.json
+          if-no-files-found: error
           retention-days: 14
 
   sign:
@@ -147,7 +236,7 @@ jobs:
     if: >-
       (github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.sign))
       && inputs.spike != true
-    runs-on: macos-15-intel
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -164,17 +253,47 @@ jobs:
           CERT_P12_BASE64: ${{ secrets.SIGNING_CERT_P12 }}
           CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
           PROVISIONING_PROFILE_BASE64: ${{ secrets.PROVISIONING_PROFILE }}
+          WIDGET_PROVISIONING_PROFILE_BASE64: ${{ secrets.WIDGET_PROVISIONING_PROFILE }}
         run: ./scripts/sign_ipa.sh
 
       - name: Upload signed IPA
         uses: actions/upload-artifact@v4
         with:
           name: TreeNB-signed
-          path: build/*-signed.ipa
+          path: |
+            build/*-signed.ipa
+            build/*-signed-metadata.json
+            build/*-signed-SHA256SUMS.txt
           retention-days: 90
+
+      - name: Check release asset names
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG" > /tmp/tnb-release.json
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          release = json.load(open("/tmp/tnb-release.json"))
+          existing = {asset["name"] for asset in release.get("assets", [])}
+          incoming = {path.name for pattern in ("*-signed.ipa", "*-signed-metadata.json", "*-signed-SHA256SUMS.txt")
+                      for path in Path("build").glob(pattern)}
+          collision = existing & incoming
+          if collision:
+              raise SystemExit(f"Release assets already exist: {', '.join(sorted(collision))}")
+          PY
 
       - name: Attach to release
         if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
-          files: build/*-signed.ipa
+          overwrite_files: false
+          files: |
+            build/*-signed.ipa
+            build/*-signed-metadata.json
+            build/*-signed-SHA256SUMS.txt

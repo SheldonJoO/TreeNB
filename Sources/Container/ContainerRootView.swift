@@ -269,8 +269,9 @@ struct ContainerRootView: View {
         }
         Task {
             for bundle in bundles {
-                await model.uninstall(bundle: bundle)
+                await model.uninstall(bundle: bundle, refreshList: false)
             }
+            await model.refresh()
         }
     }
 }
@@ -355,26 +356,6 @@ private struct GuestTile: View {
 
     private var displayName: String {
         AppNameLoader.name(for: bundle)
-    }
-}
-
-// MARK: - iOS 15 兼容导航容器
-// NavigationStack 是 iOS 16+；TreeNB 主 App 仍以 iOS 15 为部署目标。
-private struct AdaptiveNavigation<Content: View>: View {
-    let content: Content
-
-    init(@ViewBuilder content: () -> Content) {
-        self.content = content()
-    }
-
-    var body: some View {
-        Group {
-            if #available(iOS 16.0, *) {
-                NavigationStack { content }
-            } else {
-                NavigationView { content }
-            }
-        }
     }
 }
 

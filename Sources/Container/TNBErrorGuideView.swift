@@ -208,7 +208,7 @@ private enum TNBErrorGuideContent {
             steps: [
                 "记录发生前的操作：侧载、安装描述文件、切账号或启动树 APP。",
                 "保存系统分析报告（设置 → 隐私与安全性 → 分析与改进 → 分析数据）。",
-                "在“错误对照与日志”导出 guest 日志。",
+                "在“错误对照与日志”导出侧载和 guest 两份独立日志。",
                 "反馈时同时提供 TreeNB 版本、iPhone 型号、系统版本和 .ips。"
             ],
             note: "日志不记录密码、p12 内容、私钥和 Token；导出前仍应检查是否附带了无关个人信息。"
@@ -219,7 +219,8 @@ private enum TNBErrorGuideContent {
 struct TNBErrorGuideView: View {
     @State private var selectedMode = 0
     @State private var searchText = ""
-    @State private var logText = LCEngineEntry.guestLogText()
+    @State private var guestLogText = LCEngineEntry.guestLogText()
+    @State private var sideloadLogText = LCEngineEntry.sideloadLogText()
     @State private var showShare = false
     @State private var showClearConfirmation = false
     @State private var showMailComposer = false
@@ -243,6 +244,15 @@ struct TNBErrorGuideView: View {
         return "\(info["CFBundleShortVersionString"] ?? "?") (\(info["CFBundleVersion"] ?? "?"))"
     }
 
+    private var combinedLogText: String {
+        "===== sideload.log =====\n\(sideloadLogText.suffix(12000))\n\n===== guest-launch.log =====\n\(guestLogText.suffix(12000))"
+    }
+
+    private func reloadLogs() {
+        guestLogText = LCEngineEntry.guestLogText()
+        sideloadLogText = LCEngineEntry.sideloadLogText()
+    }
+
     private func feedbackBody(includeLog: Bool) -> String {
         var body = """
         请描述遇到的问题和复现步骤：
@@ -254,7 +264,7 @@ struct TNBErrorGuideView: View {
         设备：\(deviceDescription)
         """
         if includeLog {
-            body += "\n\nTreeNB 诊断日志：\n\(String(logText.suffix(12000)))"
+            body += "\n\nTreeNB 诊断日志：\n\(combinedLogText)"
         }
         return body
     }
@@ -328,14 +338,22 @@ struct TNBErrorGuideView: View {
                 }
             } else {
                 Section {
-                    Text(logText)
+                    Text(sideloadLogText)
                         .font(.system(.caption, design: .monospaced))
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } header: {
-                    Text("guest-launch.log")
+                    Text("sideload.log · 侧载")
+                }
+                Section {
+                    Text(guestLogText)
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } header: {
+                    Text("guest-launch.log · 树 APP")
                 } footer: {
-                    Text("日志按时间顺序记录，超过 512 KB 自动轮换一份。分享前请确认没有额外粘贴个人信息。")
+                    Text("两份日志独立记录和轮换，均超过 512 KB 后保留一份 previous 文件。分享前请确认没有额外粘贴个人信息。")
                 }
             }
         }
@@ -349,7 +367,7 @@ struct TNBErrorGuideView: View {
                 .accessibilityLabel("提交错误反馈")
                 if selectedMode == 1 {
                     SwiftUI.Button {
-                        UIPasteboard.general.string = logText
+                        UIPasteboard.general.string = combinedLogText
                     } label: {
                         Image(systemName: "doc.on.doc")
                     }
@@ -370,13 +388,13 @@ struct TNBErrorGuideView: View {
             }
         }
         .sheet(isPresented: $showShare) {
-            TNBActivityView(items: [LCEngineEntry.guestLogFileURL()])
+            TNBActivityView(items: [LCEngineEntry.sideloadLogFileURL(), LCEngineEntry.guestLogFileURL()])
         }
         .sheet(isPresented: $showMailComposer) {
             TNBMailComposer(
                 subject: "TreeNB 错误反馈",
                 body: feedbackBody(includeLog: false),
-                attachmentURL: LCEngineEntry.guestLogFileURL()
+                attachmentURLs: [LCEngineEntry.sideloadLogFileURL(), LCEngineEntry.guestLogFileURL()]
             )
         }
         .alert("邮件功能不可用", isPresented: $showMailFallback) {
@@ -390,13 +408,14 @@ struct TNBErrorGuideView: View {
         .alert("清空诊断日志？", isPresented: $showClearConfirmation) {
             SwiftUI.Button("取消", role: .cancel) {}
             SwiftUI.Button("清空", role: .destructive) {
+                LCEngineEntry.clearSideloadLog()
                 LCEngineEntry.clearGuestLog()
-                logText = LCEngineEntry.guestLogText()
+                reloadLogs()
             }
         } message: {
             Text("此操作只删除诊断日志，不删除应用、账号、证书或配对文件。")
         }
-        .onAppear { logText = LCEngineEntry.guestLogText() }
+        .onAppear(perform: reloadLogs)
     }
 }
 
@@ -455,7 +474,7 @@ private struct TNBActivityView: UIViewControllerRepresentable {
 private struct TNBMailComposer: UIViewControllerRepresentable {
     let subject: String
     let body: String
-    let attachmentURL: URL
+    let attachmentURLs: [URL]
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -465,8 +484,10 @@ private struct TNBMailComposer: UIViewControllerRepresentable {
         composer.setToRecipients(["zhuxiandong@gmail.com"])
         composer.setSubject(subject)
         composer.setMessageBody(body, isHTML: false)
-        if let data = try? Data(contentsOf: attachmentURL) {
-            composer.addAttachmentData(data, mimeType: "text/plain", fileName: "TreeNB-guest-launch.log")
+        for url in attachmentURLs {
+            if let data = try? Data(contentsOf: url) {
+                composer.addAttachmentData(data, mimeType: "text/plain", fileName: "TreeNB-\(url.lastPathComponent)")
+            }
         }
         return composer
     }

@@ -46,11 +46,12 @@ public final class TNBDeepLinkRouter {
 
         let host = url.host?.lowercased() ?? ""
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        // URLQueryItem.value 是 String?；过滤掉没有值的项，得到 [String: String]。
-        let query: [String: String] = Dictionary(uniqueKeysWithValues: items.compactMap { item in
-            guard let value = item.value else { return nil }
-            return (item.name, value)
-        })
+        var query: [String: String] = [:]
+        for item in items {
+            guard let value = item.value, !value.isEmpty,
+                  query[item.name]?.isEmpty != false else { continue }
+            query[item.name] = value
+        }
 
         switch host {
         case "widget-kick":
@@ -79,8 +80,8 @@ public final class TNBDeepLinkRouter {
             guard let bundle = query["bundle-name"], !bundle.isEmpty else { return false }
             let container = query["container-folder-name"]
             let launchURL = query["url"]
-            NSLog("[TreeNB] 小组件深链启动 guest: %@ container=%@ url=%@",
-                  bundle, container ?? "(默认)", launchURL ?? "(无)")
+            NSLog("[TreeNB] 小组件深链启动 guest: %@ container=%@ hasURL=%@",
+                  bundle, container ?? "(默认)", launchURL == nil ? "NO" : "YES")
             // 直接调引擎启动（写 selected + 重启进程），不依赖 UI 观察者。
             // 成功时本进程随即被 SIGKILL，由 main.swift 冷启动接管进 guest。
             let engine = LCEngineEntry.shared()
@@ -116,7 +117,7 @@ public final class TNBDeepLinkRouter {
             // TreeNB 新发明：从 SideStore / 网页一键把配对文件递过来，
             // 免去用户手动找文件、导入的麻烦（对应 siboot 的 pairingFile 深链）。
             // 格式：openssai://pairing-file?data=<base64 pairing file>
-            guard let b64 = query["data"],
+            guard let b64 = query["data"], b64.utf8.count <= 4 * 1024 * 1024,
                   let raw = Data(base64Encoded: b64),
                   let text = String(data: raw, encoding: .utf8),
                   !text.isEmpty else {

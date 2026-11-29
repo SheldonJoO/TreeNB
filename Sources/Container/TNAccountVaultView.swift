@@ -12,24 +12,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-// MARK: - iOS 15 兼容导航容器（NavigationStack 是 iOS 16+）
-private struct TNBNavigation<Content: View>: View {
-    let content: Content
-
-    init(@ViewBuilder content: () -> Content) {
-        self.content = content()
-    }
-
-    var body: some View {
-        Group {
-            if #available(iOS 16.0, *) {
-                NavigationStack { content }
-            } else {
-                NavigationView { content }
-            }
-        }
-    }
-}
+// MARK: - Apple ID 保险库界面
 
 struct TNAccountVaultView: View {
     @ObservedObject private var vault = TNBAccountVault.shared
@@ -46,6 +29,14 @@ struct TNAccountVaultView: View {
 
     var body: some View {
         List {
+            if let loadError = vault.loadError {
+                Section {
+                    Label(loadError, systemImage: "exclamationmark.shield.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+            }
+
             Section {
                 Text("每个 Apple ID 的账号、团队、证书和登录状态都独立保存在这台设备上。切换只做激活，不需要重新登录；电脑侧载用过的证书可以直接导入继续用，不会被吊销。")
                     .font(.footnote)
@@ -103,16 +94,30 @@ struct TNAccountVaultView: View {
             }
         }
         .sheet(isPresented: $showBackupImport) {
-            TNBDataImporter { data in
+            TNBDataImporter { result in
                 showBackupImport = false
+                guard case .success(let data) = result else {
+                    if case .failure(let error) = result, (error as? CocoaError)?.code != .userCancelled {
+                        message = "账号配置读取失败：\(error.localizedDescription)"
+                        showMessage = true
+                    }
+                    return
+                }
                 promptPassword(title: "账号配置密码", message: "输入电脑侧导出账号配置时设置的密码。") { pass in
                     Task { await importBackup(data, password: pass) }
                 }
             }
         }
         .sheet(isPresented: $showP12Import) {
-            TNBDataImporter { data in
+            TNBDataImporter { result in
                 showP12Import = false
+                guard case .success(let data) = result else {
+                    if case .failure(let error) = result, (error as? CocoaError)?.code != .userCancelled {
+                        message = "证书读取失败：\(error.localizedDescription)"
+                        showMessage = true
+                    }
+                    return
+                }
                 promptPassword(title: "p12 证书密码", message: "从电脑/iLoader 导出的证书化名密码；没有密码请留空直接确认。") { pass in
                     if let account = pendingP12Account {
                         do {
@@ -264,8 +269,8 @@ struct TNAccountVaultView: View {
             defer { isBusy = false }
             do {
                 try await AuthManager.shared.signIn(presentingViewController: presenter)
-                TNBAccountVault.shared.captureCurrentAsNewAccount()
-                refreshTeamsFromDatabase()
+                try TNBAccountVault.shared.captureCurrentAsNewAccount()
+                try refreshTeamsFromDatabase()
                 message = "新 Apple ID 已登录并保存到保险库。"
                 showMessage = true
             } catch {
@@ -275,7 +280,7 @@ struct TNAccountVaultView: View {
         }
     }
 
-    private func refreshTeamsFromDatabase() {
+    private func refreshTeamsFromDatabase() throws {
         let email = Keychain.shared.appleIDEmailAddress ?? ""
         let teams = ((try? DatabaseManager.shared.viewContext.fetch(Team.fetchRequest())) ?? []).filter {
             $0.account?.appleID.caseInsensitiveCompare(email) == .orderedSame
@@ -283,7 +288,7 @@ struct TNAccountVaultView: View {
         let records = teams.map {
             TNBTeamRecord(identifier: $0.identifier, name: $0.name, type: $0.type.localizedDescription)
         }
-        TNBAccountVault.shared.updateTeams(email: email, teams: records)
+        try TNBAccountVault.shared.updateTeams(email: email, teams: records)
     }
 
     private func importBackup(_ data: Data, password: String) async {
@@ -305,7 +310,7 @@ struct TNAccountVaultView: View {
                 let data = try TNBAccountVault.shared.exportAccountBackup(accountID: account.id,
                                                                           filePassword: pass)
                 let url = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("TreeNB-\(account.email).tnbaccount")
+                    .appendingPathComponent("TreeNB-\(UUID().uuidString).tnbaccount")
                 try data.write(to: url)
                 TNBTopViewController.current()?.present(UIActivityViewController(
                     activityItems: [url], applicationActivities: nil), animated: true)
@@ -353,7 +358,7 @@ private struct TeamPickerView: View {
     }
 
     var body: some View {
-        TNBNavigation {
+        AdaptiveNavigation {
             List {
                 Section {
                     Text("为 \(account.email) 选择要启用的团队。切换后签名和续签都会使用这个团队，已保存的其它 Apple ID 不受影响。")
@@ -415,8 +420,17 @@ private struct TeamPickerView: View {
 
 // MARK: - 文件选择
 
-private struct TNBDataImporter: UIViewControllerRepresentable {
-    let onPick: (Data) -> Void
+struct TNBDataImporter: UIViewControllerRepresentable {
+    let types: [UTType]
+    let maxBytes: Int
+    let onResult: (Result<Data, Error>) -> Void
+
+    init(types: [UTType] = [.data, .item, .archive], maxBytes: Int = 4 * 1024 * 1024,
+         onResult: @escaping (Result<Data, Error>) -> Void) {
+        self.types = types
+        self.maxBytes = maxBytes
+        self.onResult = onResult
+    }
 
     func makeUIViewController(context: Context) -> TNBImportHost {
         let host = TNBImportHost()
@@ -424,7 +438,9 @@ private struct TNBDataImporter: UIViewControllerRepresentable {
         return host
     }
     func updateUIViewController(_ ui: TNBImportHost, context: Context) {}
-    func makeCoordinator() -> Coordinator { Coordinator(onPick: onPick) }
+    func makeCoordinator() -> Coordinator {
+        Coordinator(types: types, maxBytes: maxBytes, onResult: onResult)
+    }
 
     final class TNBImportHost: UIViewController {
         weak var coordinator: Coordinator?
@@ -433,7 +449,7 @@ private struct TNBDataImporter: UIViewControllerRepresentable {
             super.viewDidAppear(animated)
             guard !presented, let coordinator else { return }
             presented = true
-            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data, .item, .archive],
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: coordinator.types,
                                                         asCopy: true)
             picker.delegate = coordinator
             picker.allowsMultipleSelection = false
@@ -442,20 +458,39 @@ private struct TNBDataImporter: UIViewControllerRepresentable {
     }
 
     final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        let onPick: (Data) -> Void
-        init(onPick: @escaping (Data) -> Void) { self.onPick = onPick }
+        let types: [UTType]
+        let maxBytes: Int
+        let onResult: (Result<Data, Error>) -> Void
+        init(types: [UTType], maxBytes: Int, onResult: @escaping (Result<Data, Error>) -> Void) {
+            self.types = types
+            self.maxBytes = maxBytes
+            self.onResult = onResult
+        }
         func documentPicker(_ controller: UIDocumentPickerViewController,
                             didPickDocumentsAt urls: [URL]) {
             guard let url = urls.first else { return }
-            let accessed = url.startAccessingSecurityScopedResource()
-            let data = try? Data(contentsOf: url)
-            if accessed { url.stopAccessingSecurityScopedResource() }
-            controller.dismiss(animated: false) { [weak self] in
-                if let data { self?.onPick(data) }
+            let result: Result<Data, Error>
+            do {
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                let values = try url.resourceValues(forKeys: [.fileSizeKey])
+                if let size = values.fileSize, size > maxBytes {
+                    throw CocoaError(.fileReadTooLargeError, userInfo: [NSFilePathErrorKey: url.path])
+                }
+                let data = try Data(contentsOf: url)
+                guard data.count <= maxBytes else {
+                    throw CocoaError(.fileReadTooLargeError, userInfo: [NSFilePathErrorKey: url.path])
+                }
+                result = .success(data)
+            } catch {
+                result = .failure(error)
             }
+            controller.dismiss(animated: false) { [weak self] in self?.onResult(result) }
         }
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-            controller.dismiss(animated: false)
+            controller.dismiss(animated: false) { [weak self] in
+                self?.onResult(.failure(CocoaError(.userCancelled)))
+            }
         }
     }
 }

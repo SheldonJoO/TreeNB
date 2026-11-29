@@ -91,12 +91,18 @@ struct JITLessCertificateView: View {
         .navigationTitle("无 JIT 证书")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showImporter) {
-            P12Importer { data in
+            TNBDataImporter { result in
                 showImporter = false
+                guard case .success(let data) = result else {
+                    if case .failure(let error) = result, (error as? CocoaError)?.code != .userCancelled {
+                        pendingP12 = nil
+                        message = "证书读取失败：\(error.localizedDescription)"
+                        showMessage = true
+                    }
+                    return
+                }
                 pendingP12 = data
                 showPasswordAlert = true
-            } onCancel: {
-                showImporter = false
             }
         }
         .alert("输入 p12 密码", isPresented: $showPasswordAlert) {
@@ -134,15 +140,12 @@ struct JITLessCertificateView: View {
             showMessage = true
             return
         }
-        // 先清旧证书再导入新的，确保 JITLess 用的是当前账号这张。
-        LCEngineEntry.removeJITLessCertificate()
-        LCEngineEntry.importJITLessCertificate(p12, password: pass)
-        hasCert = LCEngineEntry.hasJITLessCertificate()
-        guard hasCert else {
-            message = "证书重置失败，请重试或手动导入 p12。"
+        guard LCEngineEntry.importJITLessCertificate(p12, password: pass) else {
+            message = "证书验证失败，原证书未改动。请确认 p12 数据和密码正确。"
             showMessage = true
             return
         }
+        hasCert = LCEngineEntry.hasJITLessCertificate()
         // 重置后自动重签所有已装 guest，省去用户再点一次，
         // 并把「已重置」与重签结果合成一条弹窗，避免连弹两次。
         isResigning = true
@@ -155,13 +158,17 @@ struct JITLessCertificateView: View {
 
     private func commitImport() {
         guard let data = pendingP12 else { return }
-        LCEngineEntry.importJITLessCertificate(data, password: password)
+        guard LCEngineEntry.importJITLessCertificate(data, password: password) else {
+            pendingP12 = nil
+            password = ""
+            message = "证书导入失败，原证书未改动；请确认数据与密码正确。"
+            showMessage = true
+            return
+        }
         pendingP12 = nil
         password = ""
         hasCert = LCEngineEntry.hasJITLessCertificate()
-        message = hasCert
-            ? "证书已导入。请点「重签所有应用」，让已安装的应用也能无 JIT 启动。"
-            : "证书导入失败，请确认数据与密码正确。"
+        message = "证书已导入。请点「重签所有应用」，让已安装的应用也能无 JIT 启动。"
         showMessage = true
     }
 
@@ -171,57 +178,6 @@ struct JITLessCertificateView: View {
             isResigning = false
             message = detail
             showMessage = true
-        }
-    }
-}
-
-// MARK: - p12 文件选择器（UIDocumentPicker 承载 VC，避免 sheet root 不弹的坑）
-private struct P12Importer: UIViewControllerRepresentable {
-    let onPick: (Data) -> Void
-    let onCancel: () -> Void
-
-    func makeUIViewController(context: Context) -> P12HostViewController {
-        let host = P12HostViewController()
-        host.coordinator = context.coordinator
-        return host
-    }
-    func updateUIViewController(_ ui: P12HostViewController, context: Context) {}
-    func makeCoordinator() -> Coordinator { Coordinator(onPick: onPick, onCancel: onCancel) }
-
-    final class P12HostViewController: UIViewController {
-        weak var coordinator: Coordinator?
-        private var presented = false
-        override func viewDidAppear(_ animated: Bool) {
-            super.viewDidAppear(animated)
-            guard !presented, let coordinator else { return }
-            presented = true
-            // p12 归到 public.data；用 .data/.item 兜底，能选到 .p12 文件。
-            let types: [UTType] = [.data, .item, .archive]
-            let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
-            picker.delegate = coordinator
-            picker.allowsMultipleSelection = false
-            present(picker, animated: false)
-        }
-    }
-
-    final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        let onPick: (Data) -> Void
-        let onCancel: () -> Void
-        init(onPick: @escaping (Data) -> Void, onCancel: @escaping () -> Void) {
-            self.onPick = onPick; self.onCancel = onCancel
-        }
-        func documentPicker(_ controller: UIDocumentPickerViewController,
-                            didPickDocumentsAt urls: [URL]) {
-            guard let url = urls.first else { return }
-            let accessed = url.startAccessingSecurityScopedResource()
-            let data = try? Data(contentsOf: url)
-            if accessed { url.stopAccessingSecurityScopedResource() }
-            controller.dismiss(animated: false) { [weak self] in
-                if let data { self?.onPick(data) } else { self?.onCancel() }
-            }
-        }
-        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-            controller.dismiss(animated: false) { [weak self] in self?.onCancel() }
         }
     }
 }

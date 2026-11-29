@@ -3,6 +3,7 @@ upstream/
 
 # 构建产物
 build/
+dist/
 *.xcarchive
 *.ipa
 DerivedData/
@@ -18,6 +19,7 @@ Dependencies/
 # 系统
 .DS_Store
 *.swp
+*.qoder.site
 
 # Python 缓存
 __pycache__/

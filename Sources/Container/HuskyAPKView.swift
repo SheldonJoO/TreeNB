@@ -5,9 +5,8 @@
 //  复用树 App 现有风格（系统列表 / 系统色），不引入自定义主题依赖。
 //  点击游戏 → 全屏呈现 HuskyGameView（UIKit 包装），三指点击返回。
 //
-//  iOS 27 玻璃拟态：CI 锁 Xcode 16.4（无 iOS 26 SDK），无法用原生
-//  .glassEffect()；用 iOS 15+ 的 ultraThinMaterial + 高光描边 + 柔和
-//  阴影模拟 Liquid Glass。材质只作用于卡片/控件层，符合 HIG（不进内容层）。
+//  iOS 15+ 的 ultraThinMaterial + 高光描边 + 柔和阴影；材质只作用于
+//  卡片/控件层，符合 HIG（不进内容层）。Xcode 26 构建无需新增 SDK 分支。
 //
 
 import SwiftUI
@@ -84,7 +83,11 @@ struct HuskyAPKView: View {
             .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                 SwiftUI.Button(role: .destructive) {
-                    store.remove(app)
+                    do {
+                        try store.remove(app)
+                    } catch {
+                        message = "删除失败：\(error.localizedDescription)"
+                    }
                 } label: {
                     Label("删除", systemImage: "trash")
                 }
@@ -117,15 +120,18 @@ struct HuskyAPKView: View {
             message = "没有选择 APK 文件"
             return
         }
-        // importAPKs 内部会把文件复制进 App 文档目录并 reload()。
-        guard let id = store.importAPKs(from: urls),
-              let app = store.apps.first(where: { $0.id == id }) else {
-            message = "APK 导入失败，请检查文件是否可读取"
-            return
+        do {
+            guard let id = try store.importAPKs(from: apks),
+                  let app = store.apps.first(where: { $0.id == id }) else {
+                message = "APK 导入失败，请检查文件是否可读取"
+                return
+            }
+            message = app.supported
+                ? "已导入「\(app.label)」，点击即可运行"
+                : "已导入「\(app.label)」，但无法运行：\(app.detail)"
+        } catch {
+            message = "APK 导入失败：\(error.localizedDescription)"
         }
-        message = app.supported
-            ? "已导入「\(app.label)」，点击即可运行"
-            : "已导入「\(app.label)」，但无法运行：\(app.detail)"
     }
 
     private struct MessageWrapper: Identifiable { let text: String; var id: String { text } }
@@ -182,9 +188,8 @@ struct HuskyAPKView: View {
 
 // MARK: - iOS 27 玻璃拟态（材质模拟）
 
-/// 用 iOS 15+ 材质模拟 Liquid Glass：超薄材质填充 + 对角高光描边 + 柔和阴影。
-/// CI 无 iOS 26 SDK，故不直接用 .glassEffect()；iOS 27 上系统仍会给
-/// 导航栏/alert 等原生控件套上真正的 Liquid Glass，这里补自定义卡片层。
+/// 用 iOS 15+ 材质配合高光描边与柔和阴影；Xcode 26 构建无需新增 SDK 分支。
+/// iOS 26 上系统仍会给导航栏/alert 等原生控件套上 Liquid Glass。
 private struct GlassCard: ViewModifier {
     var radius: CGFloat = 16
     func body(content: Content) -> some View {
@@ -321,7 +326,7 @@ private final class HuskyGameHostVC: UIViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        gameView?.pause()
+        gameView?.stop()
     }
 }
 

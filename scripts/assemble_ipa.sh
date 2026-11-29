@@ -136,9 +136,9 @@ if ! grep -q 'func consumePendingLaunch' "$WIDGET_BRIDGE" 2>/dev/null; then
   echo "致命错误: TreeWidgetBridge 缺少 consumePendingLaunch，widget pending 通道不成立。" >&2
   exit 1
 fi
-LAUNCH_INTENT="upstream/openSSS/AltWidget/TreeNB/TNBLaunchGuestIntent.swift"
-if [ ! -f "$LAUNCH_INTENT" ] || ! grep -q 'writePendingLaunch' "$LAUNCH_INTENT"; then
-  echo "致命错误: 缺少 TNBLaunchGuestIntent（widget 点击直达 guest 的 App Intent）。" >&2
+WIDGET_VIEW="upstream/openSSS/AltWidget/TreeNB/TreeLaunchWidget.swift"
+if [ ! -f "$WIDGET_VIEW" ] || ! grep -q 'app.launchURL' "$WIDGET_VIEW" || ! grep -q 'Link(destination: url)' "$WIDGET_VIEW"; then
+  echo "致命错误: TreeLaunchWidget 缺少 Link 深链入口，小组件无法直达 guest。" >&2
   exit 1
 fi
 if grep -q '^@UIApplicationMain' upstream/openSSS/AltStore/AppDelegate.swift 2>/dev/null; then
@@ -504,8 +504,10 @@ if [ ! -d "$APP/Frameworks/HuskyEngine.framework" ]; then
   echo "致命错误: 包内缺少 Frameworks/HuskyEngine.framework！翻译层未编入。请检查 project.yml 的 HuskyEngine target。" >&2
   exit 1
 fi
-if [ ! -f "$APP/Frameworks/HuskyEngine.framework/HuskyEngine" ] && [ ! -f "$APP/Frameworks/HuskyEngine.framework/Husky" ]; then
-  echo "警告: HuskyEngine.framework 未找到可执行文件，检查 PRODUCT_NAME。"
+HUSKY_BIN="$(find "$APP/Frameworks/HuskyEngine.framework" -maxdepth 1 -type f \( -name HuskyEngine -o -name Husky \) -print -quit)"
+if [ -z "$HUSKY_BIN" ] || [ ! -x "$HUSKY_BIN" ] || ! file "$HUSKY_BIN" | grep -q 'Mach-O'; then
+  echo "致命错误: HuskyEngine.framework 缺少可执行的 Mach-O 二进制，翻译层无法运行。" >&2
+  exit 1
 fi
 if ! find "$APP" -name 'libANGLE-shared.dylib' | grep -q .; then
   echo "致命错误: 包内缺少 libANGLE-shared.dylib！游戏渲染会失败。检查 project.yml 资源段。" >&2
@@ -661,7 +663,7 @@ if ! grep -q 'com.treenb.idevice.ffi' "$TNB_FFI_STRINGS"; then
   rm -f "$TNB_FFI_STRINGS"
   echo "致命错误: 主二进制缺少 B1t 串行 FFI 队列标记，补丁没有真正编入。" >&2; exit 1
 fi
-for marker in 'TNB_FFI_GUARD_B1ERR' 'guest-launch.log' 'TreeNB.OperationError' 'sideload.' 'zhuxiandong@gmail.com' 'code signature invalid'; do
+for marker in 'TNB_FFI_GUARD_B1ERR' 'guest-launch.log' 'sideload.log' 'TreeNB.OperationError' 'sideload.' 'zhuxiandong@gmail.com' 'code signature invalid'; do
   grep -q "$marker" "$TNB_FFI_STRINGS" || {
     rm -f "$TNB_FFI_STRINGS"
     echo "致命错误: 主二进制缺少诊断/修复标记 $marker。" >&2; exit 1
@@ -692,7 +694,7 @@ DIAG_SRC="Sources/Container/TNBErrorGuideView.swift"
 grep -q 'showDiagnostics' "$ROOT_VIEW" || {
   echo "致命错误: 容器菜单缺少错误对照与日志入口。" >&2; exit 1
 }
-for marker in 'recordGuestDiagnostic' 'recordGuestError' 'clearGuestLog' 'zhuxiandong@gmail.com'; do
+for marker in 'recordGuestDiagnostic' 'recordSideloadDiagnostic' 'recordGuestError' 'recordSideloadError' 'clearGuestLog' 'clearSideloadLog' 'zhuxiandong@gmail.com'; do
   grep -q "$marker" "$ENGINE_SRC" "$DIAG_SRC" || {
     echo "致命错误: guest 独立日志/反馈链路缺少 $marker。" >&2; exit 1
   }
@@ -701,9 +703,12 @@ LOGGED_ERROR_SRC="upstream/openSSS/AltStore/Core/Model/LoggedError.swift"
 grep -q 'TreeNB\[B1diag\]' "$LOGGED_ERROR_SRC" || {
   echo "致命错误: 侧载管线最终错误未接入独立日志。" >&2; exit 1
 }
-grep -q 'LCEngineEntry.recordGuestDiagnostic' "$LOGGED_ERROR_SRC" || {
-  echo "致命错误: 侧载错误日志调用缺失。" >&2; exit 1
+grep -q 'LCEngineEntry.recordSideloadDiagnostic' "$LOGGED_ERROR_SRC" || {
+  echo "致命错误: 侧载独立错误日志调用缺失。" >&2; exit 1
 }
+if grep -q 'LCEngineEntry.recordGuestDiagnostic' "$LOGGED_ERROR_SRC"; then
+  echo "致命错误: 侧载错误仍写入 guest 日志。" >&2; exit 1
+fi
 echo "  多 Apple ID 保险库（B1w/B1w2）、安装提示（B1x）、启动保活（B1y）、FFI 生命周期（B1t/B1err）、AFC（B1z）、侧载与 guest 错误对照及反馈校验通过"
 
 # ★ B1j 硬校验（2026-11-27 闪退根因）：启动期强制设备往返必须已移除，

@@ -54,12 +54,17 @@ typedef void (^TNBInstallCompletion)(BOOL success, NSString *_Nullable appBundle
 /// 首次启动自动导入 App bundle 内置的 JIT-less p12 证书（若用户尚未手动导入）。
 + (void)autoImportBundledCertificateIfNeeded;
 
-/// 独立侧载与 guest 诊断日志。内容不含密码、p12、私钥或 Token。
+/// 侧载与 guest 使用独立文件和轮换状态。内容不含密码、p12、私钥或 Token。
 + (void)recordGuestDiagnostic:(NSString *)event detail:(nullable NSString *)detail;
 + (void)recordGuestError:(NSError *)error stage:(NSString *)stage;
++ (void)recordSideloadDiagnostic:(NSString *)event detail:(nullable NSString *)detail;
++ (void)recordSideloadError:(NSError *)error stage:(NSString *)stage;
 + (NSURL *)guestLogFileURL;
++ (NSURL *)sideloadLogFileURL;
 + (NSString *)guestLogText;
++ (NSString *)sideloadLogText;
 + (void)clearGuestLog;
++ (void)clearSideloadLog;
 
 /// 自动导入证书后，用该证书把已装 guest 重签一次（异步，不阻塞 UI）。
 - (void)autoResignGuestsIfNeeded;
@@ -119,7 +124,9 @@ typedef void (^TNBInstallCompletion)(BOOL success, NSString *_Nullable appBundle
 /// 并同时写 standardUserDefaults 兜底。写入后所有已安装 guest 在下次启动时用新证书重签。
 /// @param p12Data  .p12 文件的原始字节
 /// @param password p12 导入密码
-+ (void)importJITLessCertificate:(NSData *)p12Data password:(NSString *)password;
+/// 导入 JIT-less 证书。先验证 p12 与密码可解析且含私钥，验证成功后才覆盖存储；
+/// 验证失败返回 NO，不会删除或破坏原证书。无密码 p12 传空字符串。
++ (BOOL)importJITLessCertificate:(NSData *)p12Data password:(NSString *)password;
 
 /// 移除 JIT-less 证书（回到需要 JIT 的模式）。
 + (void)removeJITLessCertificate;

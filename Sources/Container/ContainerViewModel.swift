@@ -91,7 +91,7 @@ final class ContainerViewModel: ObservableObject {
     }
 
     /// 卸载 guest：从磁盘真删（.app + 容器数据），再刷新列表与小组件快照。
-    func uninstall(bundle: String) async {
+    func uninstall(bundle: String, refreshList: Bool = true) async {
         // ObjC 尾参 NSError** → Swift throws；不传 error: 实参。
         var err: NSError?
         var ok = false
@@ -107,7 +107,7 @@ final class ContainerViewModel: ObservableObject {
         if !ok {
             lastError = err?.localizedDescription ?? "删除失败"
         }
-        await refresh()
+        if refreshList { await refresh() }
     }
 
     /// 启动 guest（进程主线权交给 guest；返回时宿主已恢复）

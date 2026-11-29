@@ -79,7 +79,7 @@ packages:
     from: 1.7.3
   KeychainAccess:
     url: https://github.com/kishikawakatsumi/KeychainAccess
-    branch: master
+    revision: e0c7eebc5a4465a3c4680764f26b7a61f567cdaf
   Nuke:
     url: https://github.com/kean/Nuke
     exactVersion: 12.9.0
@@ -141,8 +141,8 @@ targets:
     info:
       path: config/TreeNB-Info.plist
       properties:
-        CFBundleShortVersionString: "1.0.261127" # TNB_VERSION_STAMP
-        CFBundleVersion: "202611271039" # TNB_VERSION_STAMP
+        CFBundleShortVersionString: "1.0.261129" # TNB_VERSION_STAMP
+        CFBundleVersion: "202611290849" # TNB_VERSION_STAMP
         CFBundleDisplayName: 树应用
         CFBundleIdentifier: com.openssai.app
         CFBundleURLTypes:
@@ -716,10 +716,8 @@ targets:
       base:
         PRODUCT_NAME: AltWidgetExtension
         PRODUCT_BUNDLE_IDENTIFIER: com.openssai.app.AltWidgetExtension
-        # TNBLaunchGuestIntent 用 OpenURLIntent 唤醒主 App —— 该 API 在 app extension
-        # 里要求 iOS 18+（App 进程里虽是 iOS 16+）。目标设备 iOS 27，提到 18 即可。
-        # 主 App 部署目标仍是 iOS 15，不受影响；AppIntent 的 iOS17 分支照常可用。
-        IPHONEOS_DEPLOYMENT_TARGET: '18.0'
+        # 内嵌扩展不能高于主 App 的最低系统；新 API 在源码中按可用性分支。
+        IPHONEOS_DEPLOYMENT_TARGET: '15.0'
         SWIFT_VERSION: '5.10'
         # 原工程 Widget 定义了 WIDGET_EXTENSION，源码里大量 #if WIDGET_EXTENSION
         # 分支靠它切换（如 UIColor+AltStore 避开 ThemeManager、Intent 避开主 App 逻辑）。
@@ -736,7 +734,7 @@ targets:
         product: CodeSignKit
       - sdk: WidgetKit.framework
       - sdk: SwiftUI.framework
-      # TNBLaunchGuestIntent 用 AppIntent/OpenURLIntent 实现 widget 点击直达 guest
+      # openSSS 自带 Widget Intent 仍需 AppIntents
       - sdk: AppIntents.framework
 
 # ---------- Schemes ----------

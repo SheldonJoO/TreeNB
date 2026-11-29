@@ -3,178 +3,240 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>安装 TreeNB · 无需电脑</title>
-<style>
-  :root {
-    --bg: #f5f5f7;
-    --card: #ffffff;
-    --ink: #1d1d1f;
-    --sub: #6e6e73;
-    --line: #e5e5ea;
-    --accent: #2f6fed;
-    --green: #1d9e75;
-    --warn: #b45309;
-  }
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  body {
-    margin: 0; background: var(--bg); color: var(--ink);
-    font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
-    line-height: 1.6; padding: 20px 16px 60px;
-  }
-  .wrap { max-width: 560px; margin: 0 auto; }
-  h1 { font-size: 26px; margin: 8px 0 4px; letter-spacing: -.4px; }
-  .lead { color: var(--sub); font-size: 15px; margin: 0 0 24px; }
-  .card {
-    background: var(--card); border: 1px solid var(--line);
-    border-radius: 16px; padding: 18px; margin-bottom: 14px;
-  }
-  .step { display: flex; gap: 12px; align-items: flex-start; }
-  .num {
-    flex: 0 0 28px; height: 28px; border-radius: 50%;
-    background: var(--accent); color: #fff; font-size: 14px; font-weight: 600;
-    display: flex; align-items: center; justify-content: center;
-  }
-  .step h2 { font-size: 16px; margin: 2px 0 6px; }
-  .step p { margin: 0 0 8px; font-size: 14px; color: var(--sub); }
-  .btn {
-    display: inline-block; background: var(--accent); color: #fff;
-    border: none; border-radius: 10px; padding: 10px 16px;
-    font-size: 15px; font-weight: 500; text-decoration: none; cursor: pointer;
-  }
-  .btn.ghost { background: #eee; color: var(--ink); }
-  .code {
-    background: #1d1d1f; color: #f5f5f7; border-radius: 10px;
-    padding: 12px; font: 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace;
-    word-break: break-all; margin: 10px 0; user-select: all;
-  }
-  .note {
-    background: #fff8ed; border: 1px solid #fde3b8; color: #7c4a03;
-    border-radius: 12px; padding: 12px 14px; font-size: 13px; margin-bottom: 14px;
-  }
-  .ok { color: var(--green); font-weight: 600; }
-  a { color: var(--accent); }
-  .foot { color: var(--sub); font-size: 12px; text-align: center; margin-top: 24px; }
-  .badge { display:inline-block; background:#eef4ff; color:var(--accent); border-radius:6px; padding:2px 8px; font-size:12px; margin-left:6px;}
-</style>
+<meta name="theme-color" content="#050a07">
+<meta name="description" content="TreeNB Ⅱ：手机端签名、后台续签、多 Apple ID、树应用容器与小组件。支持免电脑安装，也保留电脑配对与已有证书复用路径。">
+<link rel="canonical" href="https://treenb.idoer.help/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="TreeNB">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:title" content="TreeNB Ⅱ · 树应用">
+<meta property="og:description" content="侧载、树应用容器和小组件，收进同一个 App。免费 Apple ID 可用，多账号状态独立保存。">
+<meta property="og:url" content="https://treenb.idoer.help/">
+<meta property="og:image" content="https://treenb.idoer.help/assets/social-card.png">
+<meta property="og:image:secure_url" content="https://treenb.idoer.help/assets/social-card.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="TreeNB Ⅱ · 树应用">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@SheldonJo_O">
+<meta name="twitter:creator" content="@SheldonJo_O">
+<meta name="twitter:title" content="TreeNB Ⅱ · 树应用">
+<meta name="twitter:description" content="侧载、树应用容器和小组件，收进同一个 App。免费 Apple ID 可用，多账号状态独立保存。">
+<meta name="twitter:image" content="https://treenb.idoer.help/assets/social-card.png">
+<meta name="twitter:image:alt" content="TreeNB Ⅱ · 树应用">
+<title>TreeNB Ⅱ · 树应用 | 免电脑安装工作台</title>
+<link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
-<div class="wrap">
-  <h1>安装 TreeNB</h1>
-  <p class="lead">全新 iPhone 上也能装。<span class="badge">无需电脑</span><span class="badge">无需越狱</span></p>
+<a class="skip" href="#main">跳到正文</a>
+<canvas id="matrix" aria-hidden="true"></canvas>
+<div class="shell">
+  <header class="site-header">
+    <a class="brand" href="./" aria-label="TreeNB Ⅱ 首页">
+      <span class="brand-mark"><img src="assets/treenb-app-icon.png" alt="TreeNB App 图标" width="120" height="120"></span>
+      <span><strong>TreeNB Ⅱ</strong><small>树应用 / 安装节点</small></span>
+    </a>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="打开导航">菜单</button>
+    <nav class="site-nav" id="site-nav" aria-label="主导航">
+      <a href="#install">免电脑安装</a>
+      <a href="#paths">选择路径</a>
+      <a href="help/pairing-file/index.html">使用帮助</a>
+      <a href="help/errors/index.html">错误排查</a>
+      <a href="https://github.com/SheldonJoO/TreeNB/releases/tag/v1.4.6">1.4.6 发行页</a>
+    </nav>
+  </header>
 
-  <div class="note" id="status">
-    正在检查你的系统版本…
-  </div>
-
-  <div class="card">
-    <div class="step">
-      <div class="num">1</div>
-      <div>
-        <h2>装两个免费 App</h2>
-        <p>从 App Store 安装 <b>Open Minis</b> 和 <b>LocalDevVPN</b>，都是免费的。它们只是"帮手机自己签名"的工具，不收集你的资料。</p>
-        <a class="btn" href="https://apps.apple.com/app/id6759188481">装 Open Minis</a>
-        <a class="btn ghost" href="https://apps.apple.com/app/id6755608044">装 LocalDevVPN</a>
+  <main id="main">
+    <section class="hero">
+      <p class="eyebrow">TREE NEW BEE Ⅱ // ON-DEVICE WORKSPACE</p>
+      <h1>侧载、树应用容器、小组件，<span>收进一个 App。</span></h1>
+      <p class="lede">免费 Apple ID 在手机上签名与续签；多个账号各自保存团队、证书和 anisette 状态。树应用内嵌为独立 Tab，桌面小组件也能直达。</p>
+      <div class="actions">
+        <a class="btn" href="#install">开始免电脑安装</a>
+        <a class="btn secondary" href="#paths">我已经有配对文件</a>
+        <a class="btn secondary" href="https://github.com/SheldonJoO/TreeNB">查看开源项目</a>
       </div>
-    </div>
-  </div>
-
-  <div class="card">
-    <div class="step">
-      <div class="num">2</div>
-      <div>
-        <h2>在 Open Minis 里跑一条命令</h2>
-        <p>打开 Open Minis → 右上角控制台 → Shell Terminal → 连接 LocalDevVPN，然后粘贴下面这条命令并回车。</p>
-        <div class="code" id="cmd">正在生成安装命令…</div>
-        <button class="btn" id="copy">复制命令</button>
+      <div class="meta-row">
+        <span class="tag"><b>v1.4.6 / 1307</b> · 已发布</span>
+        <span class="tag">iOS 15.0+</span>
+        <span class="tag">iPhone / iPad</span>
+        <span class="tag">无需越狱</span>
+        <span class="tag">中文优先</span>
       </div>
-    </div>
-  </div>
+    </section>
 
-  <div class="card">
-    <div class="step">
-      <div class="num">3</div>
-      <div>
-        <h2>在自动弹出的网页里登录 Apple ID</h2>
-        <p>命令跑完会在 Minis 浏览器里弹出一个 <b>TreeNB 本地网页</b>（地址是 127.0.0.1 开头）。五步流程会显示在里面：连接 → Apple ID → 签名 → 安装 → 交接。</p>
-        <p>在网页里选 Apple 账户、输入密码；需要时再填一次二次验证码。密码只在本机参与登录与签名，不会上传到任何服务器。</p>
+    <section class="section" id="paths" aria-labelledby="paths-title">
+      <div class="section-head">
+        <div><p class="eyebrow">01 / 先选路径</p><h2 id="paths-title">不是所有人都从同一条路开始</h2></div>
+        <p>免电脑是可选路径，不是硬性门槛。旧系统、已有配对文件和电脑证书都有清楚的位置。</p>
       </div>
-    </div>
-  </div>
-
-  <div class="card">
-    <div class="step">
-      <div class="num">4</div>
-      <div>
-        <h2>配对：把网页显示的 6 位码填进「设置」</h2>
-        <p>签名完成后，网页会显示一个 <b>6 位配对码</b>。这时切到 <b>设置 → 隐私与安全性 → 开发者模式</b>，点 <b>Pair with TreeNB</b>，先输锁屏密码，再把网页上的 6 位码填进去。</p>
-        <p><b>注意方向：</b>码是 TreeNB 生成给你、由你填进「设置」的，不是短信验证码，也不需要你在网页里等输入框。配对成功后保持 Open Minis 在前台，会自动完成安装。</p>
+      <div class="grid three">
+        <article class="card path-card">
+          <p class="kicker">路径 A / 全程免电脑</p>
+          <h3>iOS 27+，已有 Open Minis</h3>
+          <div class="path-meta">Open Minis + LocalDevVPN · 不需要电脑</div>
+          <p>复制本页命令，在设备本地网页完成 Apple ID 登录、配对、签名和安装。适合从零开始的 iOS 27 用户。</p>
+          <a class="btn secondary small" href="#install">生成安装命令 ↓</a>
+        </article>
+        <article class="card path-card">
+          <p class="kicker">路径 B / 已有配对文件</p>
+          <h3>直接导入，继续签名</h3>
+          <div class="path-meta">.mobiledevicepairing · 不需要重新配对</div>
+          <p>已有有效配对文件时，直接导入 TreeNB。切换 Apple ID 或团队不需要重新配对。</p>
+          <a class="btn secondary small" href="help/pairing-file/index.html#import">查看导入步骤</a>
+        </article>
+        <article class="card path-card">
+          <p class="kicker">路径 C / 电脑首次配对</p>
+          <h3>iOS 26 及以下，或旧文件失效</h3>
+          <div class="path-meta">电脑 + iloader · 首次需要</div>
+          <p>旧系统首次生成配对文件仍需电脑。已有电脑证书也可以原样导入复用，两条签名路径互不替代。</p>
+          <a class="btn secondary small" href="help/pairing-file/index.html#replace">用电脑更新配对</a>
+        </article>
       </div>
-    </div>
-  </div>
+      <div class="notice"><strong>Open Minis 已从 App Store 下架。</strong>已经安装的用户仍可使用路径 A；尚未安装的用户请选择路径 B 或 C，不必为了 TreeNB 寻找来源不明的安装包。</div>
+    </section>
 
-  <div class="note">
-    <b>为什么还要装两个免费 App？</b><br>
-    Apple 不允许一个 App 自己给自己签名安装，必须有个"种子"来启动这个过程。这两个 App Store 官方 App 就是种子。这是 Apple 的限制，不是 TreeNB 的特殊要求——所有免电脑侧载工具都绕不开这一步。
-  </div>
+    <section class="section" id="install" aria-labelledby="install-title">
+      <div class="section-head">
+        <div><p class="eyebrow">02 / 免电脑安装台</p><h2 id="install-title">复制一条命令，剩下在设备上完成</h2></div>
+        <p>命令只读取本页的 IPA 与引导引擎；Apple ID、密码、证书与私钥不会发送到 TreeNB 发布站。</p>
+      </div>
+      <div class="status-strip" role="status"><span class="prompt">SYS&gt;</span><span id="system-status">正在检测你的系统版本…</span></div>
+      <div class="workspace">
+        <aside class="panel" aria-labelledby="preflight-title">
+          <div class="panel-head"><span id="preflight-title">运行环境</span><small>PREFLIGHT</small></div>
+          <div class="panel-body">
+            <ul class="check-list">
+              <li><span class="ok">[就绪]</span><span>iPhone / iPad 的 Safari</span></li>
+              <li><span class="warn">[注意]</span><span>全程免电脑需要 iOS 27+ 与已安装的 Open Minis</span></li>
+              <li><span class="ok">[本机]</span><span>Apple ID 与签名过程不经过发布站</span></li>
+              <li><span class="ok">[确认]</span><span>证书满时由你决定，不自动吊销</span></li>
+            </ul>
+            <p class="eyebrow">免电脑运行环境</p>
+            <a class="app-link" href="https://apps.apple.com/app/id6759188481"><span><b>Open Minis 1.16+</b><small>设备本地终端</small></span><span aria-hidden="true">↗</span></a>
+            <a class="app-link" href="https://apps.apple.com/hk/app/localdevvpn/id6755608044"><span><b>LocalDevVPN</b><small>App Store 港区</small></span><span aria-hidden="true">↗</span></a>
+            <div class="notice"><strong>不要关静音播放器</strong>配对期间 Open Minis 需要保持前台运行。</div>
+          </div>
+        </aside>
 
-  <div class="note" id="engineNote">
-    <b>当前进度（v1.4.5）：</b><b>本版修复配对卡住</b>——之前切到「设置」后配对项就消失、密码输完不弹验证码，是因为 iOS 会挂起后台 App、广播被撤回。现在引擎会播放一段静音让 Open Minis 保持运行（<b>请别关播放器</b>），6 位配对码会以通知弹出，你填进「设置 → 开发者模式 → Pair with TreeNB」即可。需 Open Minis 1.16+；证书满可勾选吊销重试；登录自动轮换可用 anisette 服务器。整套引擎自研，不依赖 SideInstaller。
-  </div>
+        <section class="panel execution" aria-labelledby="execution-title">
+          <div class="panel-head"><span id="execution-title">执行安装</span><small>COMMAND</small></div>
+          <div class="panel-body">
+            <div class="terminal">
+              <div class="terminal-bar"><span>shell — TreeNB 安装器</span><span aria-hidden="true">● ● ●</span></div>
+              <div class="terminal-log" aria-label="安装准备状态">
+                <p class="log-line">[系统] TreeNB v1.4.6 / 构建 202611281307</p>
+                <p class="log-line">[系统] 当前站点命令已生成</p>
+                <p class="log-line"><span class="success">[就绪]</span> IPA 与引导引擎已绑定 SHA256</p>
+                <p class="log-line"><span class="info">[输入]</span> 等待复制命令</p>
+              </div>
+              <div class="command-wrap">
+                <div class="command-label">粘贴到 OPEN MINIS 的 SHELL TERMINAL</div>
+                <div class="command" id="cmd" tabindex="0">正在生成安装命令…</div>
+              </div>
+            </div>
+            <div class="actions">
+              <button class="btn" id="copy" type="button" data-copy="#cmd">复制安装命令</button>
+              <a class="btn secondary" href="downloads/TreeNB-202611281307-unsigned.ipa">下载 unsigned IPA</a>
+            </div>
+            <p id="copy-status" class="sr-only" role="status" aria-live="polite"></p>
+            <ol class="steps">
+              <li><h3>连接本地运行环境</h3><p>打开 Open Minis → 控制台 → Shell Terminal，连接 LocalDevVPN。</p></li>
+              <li><h3>粘贴命令并回车</h3><p>脚本校验 IPA 与引擎的 SHA256，再启动设备本地网页。</p></li>
+              <li><h3>在本机网页登录 Apple ID</h3><p>网页地址应以 <code>127.0.0.1</code> 开头；按提示完成密码与二次验证。</p></li>
+              <li><h3>把 TreeNB 配对码填进系统</h3><p>设置 → 隐私与安全性 → 开发者模式 → Pair with TreeNB。方向是 TreeNB 生成码，你输入系统。</p></li>
+              <li><h3>保持前台，等待自动安装</h3><p>不要关闭静音播放器。完成后打开 TreeNB，从“我的 → 设备”确认设备状态。</p></li>
+            </ol>
+            <div class="notice"><strong>旧系统看不到开发者模式入口？</strong>先按 <a href="help/pairing-file/index.html#replace">电脑配对说明</a> 生成配对文件，再导入 TreeNB。不要继续重复免电脑命令。</div>
+          </div>
+        </section>
 
-  <p class="foot">TreeNB · 开源免费 · 凭证只在你的设备上处理</p>
+        <aside class="panel artifact" aria-labelledby="artifact-title">
+          <div class="panel-head"><span id="artifact-title">安装包与校验</span><small>ARTIFACT</small></div>
+          <div class="panel-body">
+            <dl class="meta">
+              <div><dt>版本</dt><dd>1.4.6 / 1307</dd></div>
+              <div><dt>最低系统</dt><dd>iOS 15.0</dd></div>
+              <div><dt>文件大小</dt><dd>20,940,372 字节</dd></div>
+              <div><dt>安装方式</dt><dd>本机重签后安装</dd></div>
+            </dl>
+            <p class="hash">SHA256<br>e44908407e6ef9219484d99519331421a76d9e71ce7c65d44ed3125bddcd8649</p>
+            <div class="downloads">
+              <a class="download-link" href="downloads/TreeNB-202611281307-unsigned.ipa"><span>unsigned IPA</span><span aria-hidden="true">↓</span></a>
+              <a class="download-link" href="updates/latest.json"><span>正式更新清单</span><span aria-hidden="true">↗</span></a>
+              <a class="download-link" href="https://github.com/SheldonJoO/TreeNB/releases/tag/v1.4.6"><span>GitHub Release</span><span aria-hidden="true">↗</span></a>
+            </div>
+            <div class="notice"><strong>1307 的更新边界</strong>已提供服务端清单，但没有 App 内更新客户端。下一版才会加入“校验版本、字节数、SHA256 后本机重签安装”。</div>
+          </div>
+        </aside>
+      </div>
+      <div class="privacy"><strong>凭证留在设备上。</strong> TreeNB 发布站只提供静态页面、unsigned IPA、引导引擎和版本清单，不接收 Apple ID、密码、2FA、证书、私钥、Token、完整配对文件、UDID 或 anisette 密钥。</div>
+    </section>
+
+    <section class="section" aria-labelledby="features-title">
+      <div class="section-head">
+        <div><p class="eyebrow">03 / 一个 App 的分工</p><h2 id="features-title">安装之后，才是完整工作台</h2></div>
+        <p>TreeNB 把侧载签名与树应用运行环境放在同一个主壳里，减少来回切换工具。</p>
+      </div>
+      <div class="grid three">
+        <article class="card feature" data-no="01"><p class="kicker">侧载 / SIGN</p><h3>手机端签名与后台续签</h3><p>使用 Apple ID 团队证书安装 IPA，证书到期前后台刷新。免费账号也受 Apple 自身限额约束。</p></article>
+        <article class="card feature" data-no="02"><p class="kicker">账号 / ACCOUNTS</p><h3>多 Apple ID 独立保存</h3><p>每个账号独立保存凭据、团队、证书与 anisette。切换即激活已保存状态，不必重新填写密码。</p></article>
+        <article class="card feature" data-no="03"><p class="kicker">证书 / CERTIFICATES</p><h3>两条签名路径同时保留</h3><p>电脑证书可原样导入复用；手机账号也可以独立签名。吊销证书必须由你明确确认。</p></article>
+        <article class="card feature" data-no="04"><p class="kicker">树应用 / GUEST</p><h3>内嵌多 App 容器</h3><p>导入、安装、启动和返回在 TreeNB 内完成。部分安卓应用可通过 Husk 翻译层运行。</p></article>
+        <article class="card feature" data-no="05"><p class="kicker">小组件 / WIDGET</p><h3>桌面直达容器应用</h3><p>TreeWidget 并入主包，从桌面小组件打开树应用。guest 冷启动仍可能经过进程切换。</p></article>
+        <article class="card feature" data-no="06"><p class="kicker">体验 / SYSTEM</p><h3>定位、主题与到期提醒</h3><p>支持设备本地虚拟定位、跟随系统外观、强调色与证书到期前 24 小时提醒。</p></article>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="trust-title">
+      <div class="section-head"><div><p class="eyebrow">04 / 说清楚边界</p><h2 id="trust-title">能做什么，和还不能做什么</h2></div><p>不把计划写成功能，也不把 Apple 的平台限制包装成“无限可能”。</p></div>
+      <div class="grid two">
+        <article class="card"><p class="kicker">1.4.6 / 已发布</p><h3>本轮稳定性重点</h3><ul><li>修复侧载描述文件安装时的错误对象生命周期崩溃。</li><li>修复切换 Apple ID 后已保存证书被清空导致的错误码 8。</li><li>多账号凭据、团队、证书和 anisette 状态独立持久化。</li><li>新增 guest 独立错误日志、内置排查和邮件反馈。</li></ul></article>
+        <article class="card"><p class="kicker">后续版本 / 进行中</p><h3>正在补齐的体验</h3><ul><li>App 内在线更新客户端；当前只有服务端清单。</li><li>树应用冷启动闪屏的方案已记录，尚未宣称修复。</li><li>系统开发者模式配对设备列表不显示 TreeNB 名称，已记录修复。</li><li>Lockdown 可选配对文件提示会调整为非阻断状态。</li></ul></article>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="help-title">
+      <div class="section-head"><div><p class="eyebrow">05 / 遇到问题</p><h2 id="help-title">先定位错误发生在哪一段</h2></div><p>侧载安装、Apple ID 证书和树应用 guest 是三套不同状态，不要用一个报错同时删光所有数据。</p></div>
+      <div class="grid three">
+        <a class="card path-card" href="help/pairing-file/index.html"><p class="kicker">配对与使用</p><h3>从安装到 JIT 的完整说明</h3><p>免电脑、电脑配对、导入配对文件、多账号、证书复用、JIT 和更新边界。</p><span>打开使用帮助 →</span></a>
+        <a class="card path-card" href="help/errors/index.html"><p class="kicker">错误对照</p><h3>搜索错误码或原文</h3><p>覆盖 OperationError 8、9120、LCEngine 系列、签名无效、TweakLoader 缺失与连接失败。</p><span>搜索错误指南 →</span></a>
+        <a class="card path-card" href="help/privacy/index.html"><p class="kicker">隐私与反馈</p><h3>哪些能发，哪些不能发</h3><p>反馈前先检查日志与附件，去掉密码、p12、私钥、Token、完整配对文件和设备标识。</p><span>查看安全反馈步骤 →</span></a>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="support-title">
+      <div class="section-head"><div><p class="eyebrow">06 / 支持与动力</p><h2 id="support-title">开源项目，也欢迎你来一起打磨</h2></div><p>问题反馈、代码建议和实际设备验证，都比一句“加油”更有帮助。</p></div>
+      <div class="support-grid">
+        <a class="support-link" href="https://github.com/SheldonJoO/TreeNB"><small>项目地址 / 源码与发行</small><b>github.com/SheldonJoO/TreeNB</b><span class="arrow" aria-hidden="true">↗</span></a>
+        <a class="support-link" href="https://github.com/SheldonJoO" rel="me"><small>GitHub 账号</small><b>@SheldonJoO</b><span class="arrow" aria-hidden="true">↗</span></a>
+        <a class="support-link" href="https://x.com/SheldonJo_O" rel="me"><small>X 账号 / 更新动态</small><b>@SheldonJo_O</b><span class="arrow" aria-hidden="true">↗</span></a>
+        <a class="donation" href="assets/support-qr.png" aria-label="查看微信打赏码"><img src="assets/support-qr.png" alt="微信打赏码" width="116" height="116"><span class="donation-copy"><small>微信扫码 · 自愿支持</small><strong>支持与动力</strong></span></a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-row"><span>TreeNB Ⅱ · v1.4.6 · 构建 202611281307</span><span>主项目 AGPL-3.0 · 第三方组件保留各自许可证</span></div>
+    <div class="footer-links"><a href="help/index.html">帮助中心</a><a href="help/pairing-file/index.html">配对与账号</a><a href="help/errors/index.html">错误排查</a><a href="help/privacy/index.html">隐私与反馈</a><a href="updates/latest.json">更新清单</a><a href="https://github.com/SheldonJoO/TreeNB/issues">GitHub Issue</a></div>
+  </footer>
 </div>
-
+<script src="assets/site.js"></script>
 <script>
-  // 站点托管：命令里的域名与 IPA 地址都取当前页面地址，部署到任何域名都能直接用。
+(function () {
   var origin = window.location.origin;
   var path = window.location.pathname.replace(/\/index\.html?$/, '/');
   if (path.charAt(path.length - 1) !== '/') path += '/';
   var base = origin + path;
-  // 分享链接需要 sharecode 才能读取静态资源，命令里带上它。
-  // 额外追加版本号 v=1.4.5 破缓存，确保拿到最新脚本 / IPA / 引擎（不是手机里的旧文件）。
-  // 关键：URL 里的 & 在 shell 中是「后台执行」运算符，必须用单引号把每个 URL 包起来，
-  // 否则 wget 只收到 ?sharecode=...，&v=... 会被当成另一条命令，整条命令断裂。
-  var sc = new URLSearchParams(window.location.search).get('sharecode');
-  var q = (sc ? 'sharecode=' + encodeURIComponent(sc) + '&' : '') + 'v=1.4.5';
-  var query = '?' + q;
-  var q1 = "'" + base + 'install-v145.txt' + query + "'";
-  var q2 = "'" + base + 'TreeNB-unsigned.ipa' + query + "'";
-  // 引擎用带版本的文件名：CDN 可能只按路径缓存、忽略 ?v= 参数，
-  // 换文件名才能确保拿到新引擎（否则手机一直下到旧的 v0.3.2）。
-  var q3 = "'" + base + 'treenb-bootstrap-6c1911dd' + query + "'";
-  // 第1参数=IPA，第2参数=引擎ELF（同站托管）。脚本会强制更新本地引擎到最新版。
-  var command = 'wget -qO- ' + q1 + ' | sh -s -- ' + q2 + ' ' + q3;
-  document.getElementById('cmd').textContent = command;
-
-  // 系统版本提示：只有 iOS 27+ 能全程免电脑；旧系统需要电脑做一次配对。
-  var ua = navigator.userAgent;
-  var m = ua.match(/OS (\d+)[._](\d+)/);
-  var status = document.getElementById('status');
-  if (m) {
-    var major = parseInt(m[1], 10);
-    if (major >= 27) {
-      status.innerHTML = '<span class="ok">✓ 检测到 iOS ' + major + '，支持全程免电脑安装。</span>';
-    } else {
-      status.innerHTML = '检测到 iOS ' + major + '。免电脑安装需要 iOS 27+；你的系统可以安装 TreeNB，但首次配对需要用电脑做一次（约 5 分钟）。';
-    }
-  } else {
-    status.textContent = '请用 iPhone 或 iPad 的 Safari 打开本页。';
-  }
-
-  document.getElementById('copy').addEventListener('click', function () {
-    var text = document.getElementById('cmd').textContent;
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(text);
-    } else {
-      var r = document.createRange();
-      r.selectNode(document.getElementById('cmd'));
-      window.getSelection().removeAllRanges();
-      window.getSelection().addRange(r);
-    }
-    this.textContent = '已复制 ✓';
-    var btn = this;
-    setTimeout(function () { btn.textContent = '复制命令'; }, 2000);
-  });
+  var sharecode = new URLSearchParams(window.location.search).get('sharecode');
+  var query = '?' + (sharecode ? 'sharecode=' + encodeURIComponent(sharecode) + '&' : '') + 'v=1.4.6';
+  function shellQuote(value) { return "'" + value.replace(/'/g, "'\\''") + "'"; }
+  var script = shellQuote(base + 'install-v146.txt' + query);
+  var ipa = shellQuote(base + 'downloads/TreeNB-202611281307-unsigned.ipa' + query);
+  var engine = shellQuote(base + 'treenb-bootstrap-6c1911dd' + query);
+  document.getElementById('cmd').textContent = 'wget -qO- ' + script + ' | sh -s -- ' + ipa + ' ' + engine;
+})();
 </script>
 </body>
 </html>

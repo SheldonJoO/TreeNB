@@ -142,7 +142,9 @@ final class TNBInstallEngine {
             onEvent(.init(stage: .done, progress: 1, message: "安装成功：\(name) ✅"))
             return .success(name)
         case .failure(let error):
-            return fail(.pipeline(error.localizedDescription), onEvent: onEvent)
+            let nsError = error as NSError
+            return fail(.pipeline(domain: nsError.domain, code: nsError.code,
+                                  message: nsError.localizedDescription), onEvent: onEvent)
         }
     }
 
@@ -159,7 +161,7 @@ enum TNBInstallError: LocalizedError, Sendable {
     case missingPairing
     case prerequisites([String])
     case deviceConnect(String)
-    case pipeline(String)
+    case pipeline(domain: String, code: Int, message: String)
 
     var errorDescription: String? {
         switch self {
@@ -167,7 +169,8 @@ enum TNBInstallError: LocalizedError, Sendable {
         case .missingPairing: return "缺少设备配对文件。"
         case .prerequisites(let items): return "缺少前置条件：\(items.joined(separator: "、"))"
         case .deviceConnect(let m): return "设备连接失败：\(m)"
-        case .pipeline(let m): return "签名安装失败：\(m)"
+        case .pipeline(let domain, let code, let message):
+            return "签名安装失败（\(domain) \(code)）：\(message)"
         }
     }
 }

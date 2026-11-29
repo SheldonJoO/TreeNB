@@ -5,15 +5,15 @@
 > 当它被降级为 openSSS 内嵌 framework 时，全局 swizzle（`UIApplication` / `NSBundle.mainBundle`）
 > 是否会跟宿主打架，纸上谈兵没用，必须真机验证。
 >
-> **好消息：这一步完全不需要你这台 Mac 装 Xcode 16.4。** 出包在 CI，验证在真机 + App 内自检页。
+> **好消息：这一步完全不需要你这台 Mac 装 Xcode 26。** 出包在 CI，验证在真机 + App 内自检页。
 
 ## 你要做的只有三步（不用碰 Xcode）
 
 1. **CI 打个 Spike 包**：GitHub 仓库 → Actions → `TreeNB Build` → `Run workflow` →
-   勾选 **Spike 自检包** → 运行。Runner 用 `macos-15-intel`，自带 Xcode 16.4。
+   勾选 **Spike 自检包** → 运行。Runner 用 `macos-26`，自带 Xcode 26。
 2. **下载 artifact** `TreeNB-spike`，得到一个**未签名 IPA**。
 3. **装到真机**：用你顺手的任意工具签名安装——爱思助手 / Sideloadly / AltStore 均可
-   （免费 Apple ID 就行，7 天有效足够验证）。这些工具自带签名逻辑，**不依赖 Xcode 16.4**。
+   （免费 Apple ID 就行，7 天有效足够验证）。这些工具自带签名逻辑，**不依赖 Xcode 26**。
 
 安装完打开 App → 进「容器」Tab → 右上角 🧪 自检，三问结果**直接以红绿勾显示在屏幕上**，
 不用连电脑、不用开控制台、不用看日志。还可以「复制报告文本」贴给我分析。

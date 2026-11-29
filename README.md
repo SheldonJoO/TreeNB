@@ -1,11 +1,12 @@
 # 🌲树应用 | TreeNewBee Ⅱ，为完美侧载而生。
 
-**一个 IPA，装完就是完整的侧载环境 —— 签名、续签、多 App 容器、小组件，全在这一个 App 里，零跳转。**
+**侧载、树应用容器、小组件，收进同一个 App。**
 
-> 把 openSSS 的手机端签名内核、LiveContainer 的多 App 容器、TreeWidget 小组件，揉进同一个 App。
-> 首次安装**不需要电脑常驻、不需要 SideInstaller**；免电脑路径需要 Open Minis 与 LocalDevVPN 作为启动环境，打开网页、复制一条命令、登录 Apple ID，装完即用。
+免费 Apple ID 在手机上签名与续签；多个账号各自保存团队、证书和 anisette 状态。TreeWidget 已并入主包，桌面也能直达容器应用。
 
-[⬇️ 下载 IPA](https://github.com/SheldonJoO/TreeNB/releases/latest) · [📦 免电脑安装](https://TreeNB.idoer.help/) · [💬 反馈 Issue](https://github.com/SheldonJoO/TreeNB/issues)
+[⬇️ 下载 IPA](https://github.com/SheldonJoO/TreeNB/releases/latest) · [📦 免电脑安装](https://TreeNB.idoer.help/) · [📖 帮助中心](https://TreeNB.idoer.help/help/) · [🔎 错误对照](https://TreeNB.idoer.help/help/errors/) · [💬 反馈 Issue](https://github.com/SheldonJoO/TreeNB/issues)
+
+> TreeNB 不是从零开始的。它把 openSSS 的手机端签名内核、LiveContainer 的多 App 容器、TreeWidget 小组件，整合进同一个中文主壳。首次安装可选择免电脑路径，也可使用已有配对文件或电脑配对，不把某一种工具当成唯一入口。
 
 ---
 
@@ -46,47 +47,107 @@ TreeNB 不是从零开始的。下面这些项目与开发者，奠定了侧载�
 
 ---
 
-## 🔥 为什么是它
+## ✨ TreeNB 解决什么问题
 
-市面上的侧载方案，要么电脑常驻，要么先装 A 再装 B，要么切个 App 就跳出去、宿主退到后台。
+市面上的侧载方案，往往把签名、容器、小组件和配对工具拆成好几段。TreeNB 的选择是：让日常高频操作回到一个中文主壳，同时保留不同安装路径，不把 Apple 的平台限制藏起来。
 
-TreeNB 的解法：
-
-- **单包合一** —— openSSS 做主壳（Apps / 定位 / 树应用 / 我的四个 Tab），LiveContainer 降级成内嵌 framework，容器 Tab 就在 App 里；guest 启动仍可能重开进程，由冷启动入口接管。
-- **免电脑首次安装** —— 网页生成一条命令，在「Open Minis」里粘贴，本地网页登录 Apple ID、自配对、签名、安装一条龙。全程不依赖 SideInstaller。
-- **签名权留在手机上** —— 免费 Apple ID 就能签，7 天到期后台自动续；anisette 多服务器轮换，证书满/握手失败能自动切换。
-- **中文是一等公民** —— 界面第一语言就是中文（`CFBundleDevelopmentRegion = zh-Hans`），不是英文之上的翻译补丁。
-- **小组件直达** —— TreeWidget 已并入同一个包，从桌面小组件一键打开容器里的 App，配品牌过渡层遮住中间页面。
+- **侧载与容器合并**：Apps / 定位 / 树应用 / 我的四个 Tab；LiveContainer 作为内嵌 framework。guest 冷启动仍可能经过进程切换。
+- **免电脑作为可选路径**：iOS 27+ 且已有 Open Minis 的用户，可在设备本地网页完成登录、配对、签名和安装。
+- **旧系统与已有用户不被排除**：没有 Open Minis、旧系统或配对文件失效时，可走电脑配对或直接导入已有文件。
+- **多账号不是“重新登录”**：每个 Apple ID 的凭据、团队、证书和 anisette 状态独立保存；切换即激活。
+- **电脑与手机签名并存**：导入的电脑 p12 原样复用；手机账号也可以独立签名，不自动吊销已有证书。
+- **问题可以自查**：侧载与 guest 分别记录日志，App 内提供错误对照与邮件反馈入口。
 
 ---
 
-## ✨ 功能
+## 🚀 先选你的安装路径
+
+| 你的情况 | 推荐做法 | 是否需要电脑 |
+|---|---|---|
+| iOS 27+，已经安装 Open Minis | 打开[安装工作台](https://TreeNB.idoer.help/#install)，使用 Open Minis + LocalDevVPN 完成免电脑安装 | 不需要 |
+| 已有有效配对文件 | 在 TreeNB 中直接导入 `.mobiledevicepairing` | 不需要重新配对 |
+| iOS 26 及以下，或还没有有效配对文件 | 使用电脑和 iloader 生成 / 放置配对文件，再导入 TreeNB | 首次需要 |
+| 已有电脑侧载使用的证书 | 导入对应 p12，原样复用；不需要重新签发 | 导入本身不需要 |
+
+> Open Minis 已从 App Store 下架。已经安装的用户仍可使用免电脑流程；尚未安装的用户请使用已有配对文件或电脑配对路径。
+>
+> 免费 Apple ID 同样受 Apple 的平台规则约束，例如每 7 天最多创建 10 个 App ID、证书有效期等。TreeNB 不会承诺取消这些限制。
+
+---
+
+## 🧰 功能一览
 
 | 功能 | 说明 |
 |---|---|
 | 📲 手机端签名 | 免费 Apple ID 直接在手机上签名安装 IPA，不用电脑常驻 |
-| 🔄 后台自动续签 | 证书到期前自动刷新，不掉签 |
-| 🌲 多 App 容器 | LiveContainer 内嵌为 Tab，导入 / 安装 / 启动 / 返回闭环；支持 Husk 翻译层跑部分安卓 APK/游戏 |
+| 🔄 后台自动续签 | 证书到期前自动刷新，减少掉签 |
+| 👥 多 Apple ID | 账号、凭据、团队、证书 / 私钥和 anisette 独立持久化；切换即激活 |
+| 🔐 两条签名路径 | 电脑证书原样复用，手机账号独立签名；吊销必须由用户确认 |
+| 🌲 多 App 容器 | LiveContainer 内嵌为 Tab，导入 / 安装 / 启动 / 返回闭环；支持 Husk 翻译层运行部分安卓 APK / 游戏 |
 | 📍 虚拟定位 | 设备本地直连（Apple DVT 开发者服务）或 Mac 定位助手，系统级生效 |
 | 🧩 小组件 | TreeWidget 并入主包，桌面一键直达容器 App |
-| 🌐 Anisette 管理 | 服务器可排序、隐藏、自定义；多服务器轮换，优先用实测可用的节点 |
-| 🎨 外观主题 | 跟随系统 / 浅色 / 深色 + 强调色；切前台加快照遮罩，杜绝闪屏 |
+| 🌐 Anisette 管理 | 服务器可排序、隐藏、自定义；多服务器轮换，优先使用实测可用节点 |
+| 🎨 外观主题 | 跟随系统 / 浅色 / 深色 + 强调色 |
 | ⏰ 到期提醒 | 证书到期前 24 小时提醒 |
+| 🩺 错误排查 | 内置错误对照、独立侧载 / guest 日志和脱敏邮件反馈 |
 
 ---
 
-## 📦 首次安装（免电脑）
+## 📦 免电脑安装
 
-1. 用 iPhone 的 Safari 打开 **[免电脑安装页](https://TreeNB.idoer.help/)**
-2. 按页面提示复制那条命令
-3. 在 **Open Minis**（一个在 iOS 上跑 aarch64 Linux 的开源终端）里粘贴执行
-4. 终端会拉起一个**本地网页** → 在里面登录 Apple ID、过 2FA
-5. 按网页指引打开系统「开发者选项」，用 **TreeNB 生成的配对码**完成自配对（方向是：TreeNB 生成码 → 你输入到系统设置里）
-6. 网页自动签名并安装 TreeNB，装完打开即用
+1. 用 iPhone 的 Safari 打开 **[安装工作台](https://TreeNB.idoer.help/)**
+2. 按页面提示复制安装命令
+3. 在 **Open Minis** 的 Shell Terminal 粘贴执行，并连接 **LocalDevVPN**
+4. 本地网页会启动 → 在里面登录 Apple ID、按需完成 2FA
+5. 按指引打开系统「开发者模式」，用 **TreeNB 生成的配对码**完成自配对
+6. 保持 Open Minis 在前台，不要关闭静音播放器；完成后自动继续安装
 
-> 提示：Open Minis 已从 App Store 下架；已安装的用户仍可继续使用上面的流程。
-> 免电脑路径需要 Open Minis 与 LocalDevVPN；配对文件与证书留在设备本机，TreeNB 发布站不接收账号凭据。
-> 若某个 anisette 服务器登录失败，引擎会自动轮换到下一个；目前实测 `ani.jkcoxson.com` 可用。
+配对方向是：**TreeNB 生成码 → 你输入系统设置**，不是短信验证码。
+
+详细步骤、电脑配对、JIT 和账号说明见 **[配对文件与使用帮助](https://TreeNB.idoer.help/help/pairing-file/)**。
+
+---
+
+## 🔎 遇到错误先查这里
+
+| 入口 | 用途 |
+|---|---|
+| [App 内「错误对照与日志」](https://github.com/SheldonJoO/TreeNB) | 搜索错误、导出侧载 / guest 日志、发起邮件反馈 |
+| [站内错误指南](https://TreeNB.idoer.help/help/errors/) | 按错误码或英文原文搜索，不用先登录 |
+| [帮助中心](https://TreeNB.idoer.help/help/) | 配对、账号、签名、JIT 和更新说明 |
+| [隐私与安全反馈](https://TreeNB.idoer.help/help/privacy/) | 检查日志附件，避免发送账号秘密 |
+| [GitHub Issues](https://github.com/SheldonJoO/TreeNB/issues) | 适合公开、不敏感的问题讨论 |
+
+常见错误码：
+
+- `TreeNB.OperationError 8`：当前 Apple ID / 团队缺少可用激活证书或私钥。
+- `9120`：Apple 免费账号 App ID 限额，与证书缺失不是同一个问题。
+- `LCEngineErrorDomain 8`：树应用 guest 重签失败，不要和侧载的 OperationError 8 混淆。
+- `LCEngineErrorDomain 14`：无法重启进入 guest，检查 JIT 或 JIT-less 配置。
+- `code signature invalid` / `TweakLoader missing`：优先检查 guest 签名与主包完整性。
+
+**反馈时不要发送** Apple ID 密码、2FA、p12、私钥、Token、完整配对文件、UDID 或 anisette 密钥。建议提供版本、机型、系统版本、复现步骤、错误域和脱敏日志。
+
+---
+
+## 🧭 当前版本边界
+
+### v1.4.6 / 1307 已发布
+
+- 修复侧载描述文件安装时的错误对象生命周期崩溃。
+- 修复切换 Apple ID 后已保存证书被清空导致的错误码 8。
+- 多账号凭据、团队、证书和 anisette 状态独立持久化。
+- 新增 guest 独立错误日志、内置排查和邮件反馈。
+- 发布服务端更新清单与 unsigned IPA。
+
+### 下一版正在补齐
+
+- App 内在线更新客户端；1307 **没有**该客户端。
+- 树应用冷启动闪屏优化；方案已记录，尚未宣称修复。
+- 系统开发者模式配对设备列表不显示 TreeNB 名称的问题。
+- Lockdown 可选配对文件的非阻断提示。
+
+> 树应用启动与微信 guest 崩溃仍需要真机和日志证据。不能仅凭修改错误文案就宣称崩溃已修复。
 
 ---
 
@@ -104,11 +165,12 @@ xcodebuild archive -project TreeNB.xcodeproj -scheme TreeNB-App \
 ```
 
 > Scheme 名是 `TreeNB-App`（不是 `TreeNB`）——避免与同名 target 冲突导致空 archive。
+>
 > 1307 固定使用 Xcode 26 + `-ld_classic`，不切换到 Xcode 27；构建踩坑见 `docs/CI构建踩坑记录.md`。
 
 ### 引擎（bootstrap）自检
 
-免电脑安装用的静态引擎在 `bootstrap-engine/`，锁定 isideload 0.5.2 / idevice 0.1.68，CI 构建前会跑自检：
+免电脑安装使用的静态引擎在 `bootstrap-engine/`。CI 构建前会跑 lock、版本与编译可行性检查：
 
 ```bash
 cd bootstrap-engine
@@ -116,15 +178,44 @@ cd bootstrap-engine
 ./check-build.sh --lock-only  # CI 用，跳过编译
 ```
 
-### 在线更新服务
+### 项目入口
 
-- 正式清单：`https://TreeNB.idoer.help/updates/latest.json`
-- 1307 安装包：`https://TreeNB.idoer.help/downloads/TreeNB-202611281307-unsigned.ipa`
-- 1307 只发布服务端清单和 unsigned IPA，不包含 App 内更新客户端。
-- 下一版客户端按 `docs/在线更新服务协议.md` 校验版本、字节数和 SHA256，再使用当前账号既有证书在本机重签安装；服务器不接收 Apple ID、证书或私钥。
+| 路径 | 内容 |
+|---|---|
+| `Sources/` | 主壳、容器、账号保险库、安装引擎与桥接 |
+| `Sources/Widget/` | TreeWidget 与树应用启动桥接 |
+| `scripts/` | 依赖准备、上游补丁、IPA 组装与签名 |
+| `bootstrap-engine/` | Rust 免电脑安装引擎与本地网页 |
+| `bootstrap/` | 安装脚本入口 |
+| `config/` | Info.plist、entitlements、依赖锁与构建配置 |
+| `index.html`、`help/`、`assets/` | 安装工作台、帮助中心与共享静态资源 |
+| `updates/` | 正式更新清单 |
+| `docs/` | 构建、协作、验收与已知问题记录 |
 
 ---
 
-## 许可证
+## 🌐 在线更新服务
+
+- 正式清单：<https://TreeNB.idoer.help/updates/latest.json>
+- 1307 安装包：<https://TreeNB.idoer.help/downloads/TreeNB-202611281307-unsigned.ipa>
+- 1307 只发布服务端清单和 unsigned IPA，**不包含 App 内更新客户端**。
+- 下一版客户端计划按 `docs/在线更新服务协议.md` 校验版本、字节数和 SHA256，再使用当前账号既有证书在本机重签安装；服务器不接收 Apple ID、证书或私钥。
+
+---
+
+## 🤝 参与项目
+
+- 先用帮助页和错误指南定位问题，避免重复 Issue。
+- 提交崩溃时附上版本、复现步骤和脱敏证据，不要提交账号秘密。
+- 涉及主壳、容器、桥接和签名链的改动，先阅读仓库中的协作契约与验收边界文档。
+- 第三方代码继续保留版权头和各自许可证；不要在补丁里抹掉署名。
+
+项目地址：<https://github.com/SheldonJoO/TreeNB>
+
+GitHub：[@SheldonJoO](https://github.com/SheldonJoO) · X：[@SheldonJo_O](https://x.com/SheldonJo_O)
+
+---
+
+## 📄 许可证
 
 TreeNB 主项目沿用 openSSS 的 **AGPL-3.0**。Husk 为 **GPL-2.0-or-later**，ElleKit 为 **BSD-3-Clause**，其余第三方组件保留各自许可证、版权头与署名；具体以对应上游 LICENSE 和随包声明为准。

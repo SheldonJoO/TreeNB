@@ -80,6 +80,8 @@ xcconfig = sys.argv[3]
 s = open(xcconfig, encoding='utf-8').read()
 s = re.sub(r'(?m)^MARKETING_VERSION\s*=.*$', '', s)
 s = re.sub(r'(?m)^CURRENT_PROJECT_VERSION\s*=.*$', '', s)
+s = re.sub(r'(?m)^// TreeNB 时间戳版本号.*$', '', s)
+s = re.sub(r'\n{3,}', '\n\n', s)
 s = s.rstrip() + f"\n\n// TreeNB 时间戳版本号（patch_upstream.sh A0.2 每次构建写入）\nMARKETING_VERSION = {short}\nCURRENT_PROJECT_VERSION = {build}\n"
 open(xcconfig, 'w', encoding='utf-8').write(s)
 
@@ -262,7 +264,13 @@ else:
     new_scheme = '''// TREENB_HOST_OVERRIDE: 宿主可在 UserDefaults 注入正确的 URL scheme
     lcAppUrlScheme = [lcUserDefaults stringForKey:@"TNBHostUrlScheme"];
     if (!lcAppUrlScheme.length) {
-        lcAppUrlScheme = NSBundle.mainBundle.infoDictionary[@"CFBundleURLTypes"][0][@"CFBundleURLSchemes"][0];
+        id urlTypes = NSBundle.mainBundle.infoDictionary[@"CFBundleURLTypes"];
+        id urlType = [urlTypes isKindOfClass:NSArray.class] && [(NSArray *)urlTypes count] > 0
+            ? [(NSArray *)urlTypes firstObject] : nil;
+        id schemes = [urlType isKindOfClass:NSDictionary.class] ? urlType[@"CFBundleURLSchemes"] : nil;
+        id scheme = [schemes isKindOfClass:NSArray.class] && [(NSArray *)schemes count] > 0
+            ? [(NSArray *)schemes firstObject] : nil;
+        lcAppUrlScheme = [scheme isKindOfClass:NSString.class] ? scheme : nil;
     }'''
     new_group = '''// TREENB_HOST_OVERRIDE: 宿主可注入已验证可用的 App Group 容器路径
     lcAppGroupPath = [lcUserDefaults stringForKey:@"TNBHostAppGroupPath"];
@@ -270,11 +278,90 @@ else:
         lcAppGroupPath = [[NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:[NSClassFromString(@"LCSharedUtils") appGroupID]] path];
     }'''
     if old_scheme not in s or old_group not in s:
-        print('  LCBootstrap.m: 未找到冷启动赋值锚点，跳过覆盖注入（请人工检查）')
-    else:
-        s = s.replace(old_scheme, new_scheme, 1).replace(old_group, new_group, 1)
-        open(p, 'w', encoding='utf-8').write(s)
-        print('  LCBootstrap.m: 宿主 URL scheme / App Group 覆盖已注入')
+        raise SystemExit('FATAL[A4c]: LCBootstrap.m 冷启动赋值锚点缺失，拒绝跳过关键补丁')
+    s = s.replace(old_scheme, new_scheme, 1).replace(old_group, new_group, 1)
+    open(p, 'w', encoding='utf-8').write(s)
+    print('  LCBootstrap.m: 宿主 URL scheme / App Group 覆盖已注入')
+PY
+fi
+
+# A4g. guest 在 App Group 不可用时可能只存在于宿主 Documents 兜底目录。
+# 上游二次查找绕过 TreeNB 已验证的宿主路径，直接请求 App Group；containerURL
+# 返回 nil 后仍继续拼接路径，会误报 App bundle not found。
+if [ -f "$LC/LiveContainer/LCBootstrap.m" ]; then
+  python3 - "$LC/LiveContainer/LCBootstrap.m" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+marker = 'TREENB_SHARED_ROOT_FALLBACK'
+if marker in s:
+    print('  LCBootstrap.m: Documents 兜底根目录查找已注入（幂等）')
+else:
+    old = '''    if(!guestAppInfo) {
+        NSURL *appGroupPath = [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:[LCSharedUtils appGroupID]];
+        appGroupFolder = [appGroupPath URLByAppendingPathComponent:@"LiveContainer"];
+        bundlePath = [NSString stringWithFormat:@"%@/Applications/%@", appGroupFolder.path, selectedApp];
+        guestAppInfo = [NSDictionary dictionaryWithContentsOfFile:[NSString stringWithFormat:@"%@/LCAppInfo.plist", bundlePath]];
+        isSharedBundle = true;
+    }'''
+    new = '''    if(!guestAppInfo) {
+        // TREENB_SHARED_ROOT_FALLBACK: 与宿主的双根目录安装/查找保持一致。
+        NSString *hostGroupPath = [lcUserDefaults stringForKey:@"TNBHostAppGroupPath"];
+        NSURL *appGroupPath = hostGroupPath.length
+            ? [NSURL fileURLWithPath:hostGroupPath]
+            : [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:[LCSharedUtils appGroupID]];
+        if (!appGroupPath) appGroupPath = [NSURL fileURLWithPath:docPath];
+        appGroupFolder = [appGroupPath URLByAppendingPathComponent:@"LiveContainer"];
+        bundlePath = [NSString stringWithFormat:@"%@/Applications/%@", appGroupFolder.path, selectedApp];
+        guestAppInfo = [NSDictionary dictionaryWithContentsOfFile:[NSString stringWithFormat:@"%@/LCAppInfo.plist", bundlePath]];
+        isSharedBundle = true;
+    }'''
+    if old not in s:
+        raise SystemExit('FATAL[A4g]: LCBootstrap.m 共享根目录查找锚点缺失，拒绝跳过关键补丁')
+    s = s.replace(old, new, 1)
+    open(p, 'w', encoding='utf-8').write(s)
+    print('  LCBootstrap.m: Documents 兜底根目录查找已注入')
+PY
+fi
+
+# A4h. 容器名同时来自宿主深链和 Widget 共享状态，必须在进入任何路径拼接前
+# 校验。LCDataUUID 也可能是损坏的 plist 值，不能直接当 NSString 使用。
+if [ -f "$LC/LiveContainer/LCBootstrap.m" ]; then
+  python3 - "$LC/LiveContainer/LCBootstrap.m" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+marker = 'TREENB_CONTAINER_VALIDATION'
+if marker in s:
+    print('  LCBootstrap.m: 容器名与元数据类型校验已注入（幂等）')
+else:
+    old = '''    NSString* lastLaunchDataUUID;
+    if(!isLiveProcess) {'''
+    new = '''    // TREENB_CONTAINER_VALIDATION: 拒绝路径穿越与错误 plist 类型。
+    if (selectedContainer && (![selectedContainer isKindOfClass:NSString.class] ||
+        ![[NSUUID alloc] initWithUUIDString:selectedContainer])) {
+        [lcUserDefaults setObject:@"Invalid guest container identifier." forKey:@"error"];
+        [lcUserDefaults removeObjectForKey:@"selected"];
+        [lcUserDefaults removeObjectForKey:@"selectedContainer"];
+        return 1;
+    }
+
+    NSString* lastLaunchDataUUID;
+    if(!isLiveProcess) {'''
+    if old not in s:
+        raise SystemExit('FATAL[A4h]: 容器名校验锚点缺失')
+    s = s.replace(old, new, 1)
+    old_uuid = '''    if(dataUUID == nil) {
+        return @"Container not found!";
+    }'''
+    new_uuid = '''    if (![dataUUID isKindOfClass:NSString.class] || ![[NSUUID alloc] initWithUUIDString:dataUUID]) {
+        return @"Invalid or missing guest container identifier.";
+    }'''
+    if old_uuid not in s:
+        raise SystemExit('FATAL[A4h]: LCDataUUID 校验锚点缺失')
+    s = s.replace(old_uuid, new_uuid, 1)
+    open(p, 'w', encoding='utf-8').write(s)
+    print('  LCBootstrap.m: 容器名与元数据类型校验已注入')
 PY
 fi
 
@@ -805,19 +892,15 @@ UIApplicationMain(
     NSStringFromClass(AppDelegate.self)
 )
 '''
-need_write = False
 try:
     existing = open(main_path, encoding='utf-8').read()
 except FileNotFoundError:
-    need_write = True
-else:
-    if 'takeOverIfGuestPending' not in existing:
-        need_write = True
-if need_write:
+    existing = ''
+if existing != main_src:
     open(main_path, 'w', encoding='utf-8').write(main_src)
-    print('  main.swift: 已生成进程唯一入口（guest 接管前移）')
+    print('  main.swift: 已同步进程唯一入口模板（guest 接管前移）')
 else:
-    print('  main.swift: 已存在（幂等）')
+    print('  main.swift: 模板已同步（幂等）')
 PY
   # 硬校验：@UIApplicationMain 必须移除（用行首锚点，避免匹配注释）。
   if grep -q '^@UIApplicationMain' "$APPDELEGATE"; then
@@ -1166,8 +1249,8 @@ fi
 
 # B1g5~B1g9（已移除，2026-11-27 12:25）。
 #   真机对照：只有 0419（这些遮罩/启动屏补丁尚未引入）是全屏且能正常进主界面。
-#   0419 之后新增的 TNBFlickerGuard.cover() 额外 window、品牌 LaunchScreen、
-#   TreeLaunchOverlay 启动遮罩，都会往场景里插入非全屏 window/快照层。
+#   0419 之后新增的 TNBFlickerGuard / TreeLaunchOverlay 启动遮罩，都会往场景里
+#   插入非全屏 window/快照层；相关源码现已删除，禁止重新引入。
 #   本整合版回退到 0419 的窗口/启动屏行为，只保留玻璃 v3 与 B1j 防闪退。
 
 # B1g4. 闪屏治本：ShellTheme.applyAppearance(to:) 原本每次都无条件写
@@ -1620,9 +1703,9 @@ grep -q 'tnbPtrOK(err)' "$IDVG" \
   || { echo "FATAL[B1err]: 错误结构体释放未校验" >&2; exit 2; }
 ok "B1err: 所有 IdeviceFfiError 读取与释放均先校验结构体指针"
 
-# B1diag. 主包侧载管线错误也写入独立诊断日志。LoggedError 是安装/重签/刷新等
+# B1diag. 主包侧载管线错误写入独立诊断日志。LoggedError 是安装/重签/刷新等
 # 操作的最终错误落点，覆盖 OperationError 8 与描述文件安装失败；容器 Bridge 的
-# guest 日志继续负责启动、冷接管和容器内部错误。两条链路写入同一个可导出文件。
+# guest 日志继续负责启动、冷接管和容器内部错误。两条链路使用不同文件和轮换状态。
 LOGGED_ERROR="$SSS/AltStore/Core/Model/LoggedError.swift"
 [ -f "$LOGGED_ERROR" ] || { echo "FATAL[B1diag]: 缺少 $LOGGED_ERROR" >&2; exit 2; }
 python3 - "$LOGGED_ERROR" <<'PYB1DIAG'
@@ -1639,7 +1722,7 @@ if anchor not in s:
     raise SystemExit('FATAL[B1diag]: NSError conversion anchor missing')
 injection = '''        let nsError = error as NSError
         let diagnosticStage = "sideload.\\(operation?.rawValue ?? "unknown")"
-        LCEngineEntry.recordGuestDiagnostic(
+        LCEngineEntry.recordSideloadDiagnostic(
             diagnosticStage,
             detail: String(format: "app=%@ bundle=%@ domain=%@ code=%ld — %@",
                           app.name, app.bundleIdentifier, nsError.domain, nsError.code,
@@ -1647,15 +1730,21 @@ injection = '''        let nsError = error as NSError
         )
 '''
 if 'TreeNB[B1diag]' not in s:
+    if anchor not in s:
+        raise SystemExit('FATAL[B1diag]: diagnostic hook already marked but NSError anchor missing')
     s = s.replace(anchor, injection, 1)
     s = s.replace('        self.date = date\n',
-                  '        // TreeNB[B1diag]: side-load and guest failures share one exportable log.\n        self.date = date\n', 1)
+                  '        // TreeNB[B1diag]: side-load failures use their own exportable log.\n        self.date = date\n', 1)
 open(path, 'w', encoding='utf-8').write(s)
-if s.count('LCEngineEntry.recordGuestDiagnostic(') != 1:
-    raise SystemExit('FATAL[B1diag]: diagnostic hook count is not one')
+if s.count('LCEngineEntry.recordSideloadDiagnostic(') != 1:
+    raise SystemExit('FATAL[B1diag]: sideload diagnostic hook count is not one')
+if 'LCEngineEntry.recordGuestDiagnostic(' in s:
+    raise SystemExit('FATAL[B1diag]: side-load failures must not use the guest log')
 PYB1DIAG
 grep -q 'TreeNB\[B1diag\]' "$LOGGED_ERROR" \
   || { echo "FATAL[B1diag]: 侧载错误日志钩子未写入" >&2; exit 2; }
+grep -q 'LCEngineEntry.recordSideloadDiagnostic' "$LOGGED_ERROR" \
+  || { echo "FATAL[B1diag]: 侧载独立日志钩子未写入" >&2; exit 2; }
 ok "B1diag: 侧载管线最终错误已接入独立脱敏日志"
 
 # B1o. 品牌全量统一 —— openSSS → 🌲TreeNB（2026-11-27 真机截图反馈）
@@ -1766,7 +1855,7 @@ ok "B1o: 品牌全量统一已校验（.strings value / 赞助页 / 配对广播
 #   ① tnbForceFullScreen（SceneDelegate 遍历 window 强改 frame）
 #   ② B1k fullscreen（LaunchViewController.viewDidAppear 强改 view/window.frame）
 #   ③ if false && !hasCompletedOnboarding（跳过引导页 → 新装卡「正在启动」）
-#   ④ TNBFlickerGuard / TreeLaunchOverlay 闪屏遮罩（额外 window 层）
+#   ④ 任何启动闪屏遮罩（额外 UIWindow 层）
 GLASS="$ROOT/Sources/Container/GlassChrome.swift"
 LOGVC_FREEZE="$SSS/AltStore/LaunchViewController.swift"
 grep -q 'TNB_GLASS_APPEARANCE_V2 installed (v3 liquid glass)' "$GLASS" \
@@ -1886,9 +1975,45 @@ else:
     open(wrap_path, 'w', encoding='utf-8').write(s)
     print('  B1q patched: MinimuxerWrapper.swift')
 PYB1Q
+python3 - "$MINIMUX_IMPL" "$MINIMUX_WRAP" <<'PYVPN'
+import sys
+helper = r'''
+
+// TreeNB[B1vpn]: require LocalDevVPN's numeric utun address, not any tunnel interface.
+@inline(__always)
+private func tnbIsLocalDevVPNActive() -> Bool {
+    var interfaces: UnsafeMutablePointer<ifaddrs>?
+    guard getifaddrs(&interfaces) == 0, let first = interfaces else { return false }
+    defer { freeifaddrs(interfaces) }
+    var cursor: UnsafeMutablePointer<ifaddrs>? = first
+    while let current = cursor {
+        defer { cursor = current.pointee.ifa_next }
+        guard let address = current.pointee.ifa_addr,
+              address.pointee.sa_family == UInt8(AF_INET),
+              current.pointee.ifa_flags & UInt32(IFF_UP) != 0 else { continue }
+        let name = String(cString: current.pointee.ifa_name)
+        guard name.hasPrefix("utun") else { continue }
+        var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+        guard getnameinfo(address, socklen_t(address.pointee.sa_len), &host,
+                          socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 else { continue }
+        if String(cString: host) == "10.7.0.1" { return true }
+    }
+    return false
+}
+'''
+for path in sys.argv[1:]:
+    s = open(path, encoding='utf-8').read()
+    s = s.replace('Minimuxer.shared.network.isUTunAvailable', 'tnbIsLocalDevVPNActive()')
+    s = s.replace('self.network.isUTunAvailable', 'tnbIsLocalDevVPNActive()')
+    if 'private func tnbIsLocalDevVPNActive()' not in s:
+        s = s.rstrip() + '\n' + helper
+    if '.network.isUTunAvailable' in s or 'func tnbIsLocalDevVPNActive()' not in s:
+        raise SystemExit(f'FATAL[B1vpn]: incomplete strict VPN guard in {path}')
+    open(path, 'w', encoding='utf-8').write(s)
+PYVPN
 for F in "$MINIMUX_IMPL" "$MINIMUX_WRAP"; do
-  grep -q 'TreeNB\[B1q\]' "$F" \
-    || { echo "FATAL[B1q]: $F 未写入 VPN 防护" >&2; exit 2; }
+  grep -q 'tnbIsLocalDevVPNActive' "$F" \
+    || { echo "FATAL[B1vpn]: $F 未写入严格 VPN 防护" >&2; exit 2; }
 done
 ok "B1q: live UDID 查询在 VPN 路由下已改为缓存/占位，杜绝 lockdownd FFI 野指针"
 
@@ -1902,8 +2027,8 @@ ok "B1q: live UDID 查询在 VPN 路由下已改为缓存/占位，杜绝 lockdo
 # 上次 B1q 用的是 UUID 不匹配的诊断 dSYM（5AA54F4D vs 崩溃日志 a4e2b4ff），
 # 误判成 fetchUDID，只堵了 UDID 那条 lockdownd 查询，这条 DeveloperModeStatus
 # 没堵，于是 1620 包点定位仍闪。
-# 0419 完美基线是纯 Container 壳 + location_simulation_stubs.c，定位页根本
-# 不进 IdeviceGateway 的 lockdownd FFI，所以不闪。
+# 0419 完美基线是纯 Container 壳，定位页不进入 IdeviceGateway 的 lockdownd
+# FFI，所以不闪。
 # 修法（不动定位会话本身）：VPN(utun/10.7.0.1) 已连时，isDeveloperModeEnabled()
 # 直接返回安全值 true（假定已开启），setLocation catch 里的二次查询同样跳过。
 # 只影响这个纯展示用的开发者模式状态；虚拟定位(DVT)、配对、签名全走原路径。
@@ -1956,12 +2081,26 @@ new_catch = '''            // TreeNB[B1s]: VPN 下跳过 DeveloperModeStatus 查
                let developerMode = try? await gateway.isDeveloperModeEnabled(), !developerMode
 '''
 
-helper = '''
-// TreeNB[B1s] VPN 路由检测：LocalDevVPN 连上后系统多出 utun 接口。
-// 仅用于跳过定位页纯展示用的 DeveloperModeStatus 查询，不改变定位会话。
+helper = r'''
+// TreeNB[B1s] VPN 路由检测：仅接受 LocalDevVPN 的数字地址，不把任意 utun 当成 VPN。
 @inline(__always)
 private func tnbLocationVPNRouteActive() -> Bool {
-    Minimuxer.shared.network.isUTunAvailable
+    var interfaces: UnsafeMutablePointer<ifaddrs>?
+    guard getifaddrs(&interfaces) == 0, let first = interfaces else { return false }
+    defer { freeifaddrs(interfaces) }
+    var cursor: UnsafeMutablePointer<ifaddrs>? = first
+    while let current = cursor {
+        defer { cursor = current.pointee.ifa_next }
+        guard let address = current.pointee.ifa_addr,
+              address.pointee.sa_family == UInt8(AF_INET),
+              current.pointee.ifa_flags & UInt32(IFF_UP) != 0 else { continue }
+        guard String(cString: current.pointee.ifa_name).hasPrefix("utun") else { continue }
+        var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+        guard getnameinfo(address, socklen_t(address.pointee.sa_len), &host,
+                          socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 else { continue }
+        if String(cString: host) == "10.7.0.1" { return true }
+    }
+    return false
 }
 // ===== /TreeNB[B1s] =====
 '''
@@ -1989,6 +2128,102 @@ else
   echo "FATAL[B1s]: 缺少 $LOCSVC，无法修复定位闪退" >&2
   exit 2
 fi
+
+# B1x. 配对帮助与可选 Lockdown 状态（2026-11-29 截图反馈）
+# ---------------------------------------------------------------------------
+# Remote Pairing 已激活时，Lockdown 只是备用配对方式，不能显示成红色阻断错误。
+# 帮助入口固定使用 TreeNB 自己的文档，不再把用户引向 SideStore 网站。
+PAIR_MGMT="$SSS/SideStore/Views/Settings/Advanced/PairingFile/PairingFileManagementView.swift"
+[ -f "$PAIR_MGMT" ] || { echo "FATAL[B1x]: 缺少 $PAIR_MGMT" >&2; exit 2; }
+python3 - "$PAIR_MGMT" <<'PYB1X'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+if 'TreeNB[B1x]' in s:
+    print('  B1x already present:', p.split('/')[-1])
+else:
+    old_call = '                        missingCardHeader(for: proto)'
+    new_call = '                        missingCardHeader(for: proto, isOptional: proto == .lockdown && viewModel.activeProtocol == .rppairing)'
+    old_header = '''    private func missingCardHeader(for proto: PairingProtocol) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: proto == .rppairing ? "bolt.horizontal.circle" : "lock.shield")
+                .font(.system(size: 22))
+                .foregroundColor(Color.shellSecondaryText)
+
+            Text(proto == .rppairing ? NSLocalizedString("Remote Pairing File", comment: "") : NSLocalizedString("Lockdown Pairing File", comment: ""))
+                .font(.system(size: 16, weight: .bold))
+                .foregroundColor(Color.shellPrimaryText)
+
+            Spacer()
+
+            Text("Missing")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(.red)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Color.red.opacity(0.15))
+                .cornerRadius(6)
+'''
+    new_header = '''    // TreeNB[B1x]: Remote Pairing 可用时，Lockdown 缺失只是可选备用方式未配置。
+    private func missingCardHeader(for proto: PairingProtocol, isOptional: Bool) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: proto == .rppairing ? "bolt.horizontal.circle" : "lock.shield")
+                .font(.system(size: 22))
+                .foregroundColor(Color.shellSecondaryText)
+
+            Text(proto == .rppairing ? NSLocalizedString("Remote Pairing File", comment: "") : NSLocalizedString("Lockdown Pairing File", comment: ""))
+                .font(.system(size: 16, weight: .bold))
+                .foregroundColor(Color.shellPrimaryText)
+
+            Spacer()
+
+            Text(isOptional ? "可选 · 未配置" : "未配置")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(isOptional ? Color.shellSecondaryText : .orange)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background((isOptional ? Color.shellSecondaryText : Color.orange).opacity(0.15))
+                .cornerRadius(6)
+'''
+    management_anchor = '''            VStack(spacing: 0) {
+                SwiftUI.Button(action: {
+                    viewModel.confirmReset()
+'''
+    management_link = '''            VStack(spacing: 0) {
+                Link(destination: URL(string: "https://treenb.idoer.help/help/pairing-file/")!) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "questionmark.circle")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundColor(Color.shellPrimaryText)
+                        Text("TreeNB 配对与使用帮助")
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundColor(Color.shellPrimaryText)
+                        Spacer()
+                        Image(systemName: "safari")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(Color.shellSecondaryText)
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(height: 50)
+                }
+
+                SwiftUI.Button(action: {
+                    viewModel.confirmReset()
+'''
+    for anchor in (old_call, old_header, management_anchor):
+        if anchor not in s:
+            raise SystemExit('FATAL[B1x]: 配对界面补丁锚点缺失')
+    s = s.replace(old_call, new_call, 1)
+    s = s.replace(old_header, new_header, 1)
+    s = s.replace(management_anchor, management_link, 1)
+    open(p, 'w', encoding='utf-8').write(s)
+    print('  B1x patched: PairingFileManagementView.swift')
+PYB1X
+grep -q '可选 · 未配置' "$PAIR_MGMT" \
+  || { echo "FATAL[B1x]: 可选 Lockdown 状态未写入" >&2; exit 2; }
+grep -q 'https://treenb.idoer.help/help/pairing-file/' "$PAIR_MGMT" \
+  || { echo "FATAL[B1x]: TreeNB 配对帮助链接未写入" >&2; exit 2; }
+ok "B1x: Remote Pairing 下 Lockdown 缺失不再报红，配对帮助指向 TreeNB 文档"
 
 # B1u. 重签/证书 UX 优化（修“反人性”流程）
 # ---------------------------------------------------------------------------
@@ -2107,6 +2342,45 @@ else
   exit 2
 fi
 
+# B1w3. CertificateManager 原样保存导入的 p12，并对 Keychain 写入做回读验证。
+# 上游 setActiveCertificate 会重新导出 p12，且属性包装器吞掉写入错误；切换到
+# 已保存账号时可能出现 JSON 已切换、活跃证书却为空或不是原证书。
+CERT_MANAGER_FILE="$SSS/SideStore/Core/Certificates/CertificateManager.swift"
+python3 - "$CERT_MANAGER_FILE" <<'PYB1W3'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+marker = 'TreeNB[B1w3]'
+if marker in s:
+    print('  B1w3 CertificateManager 已注入（幂等）')
+else:
+    old = '''    /// Sets active signing certificate in memory cache, encrypts and persists to Keychain.
+    public func setActiveCertificate(_ cert: ALTCertificate?) throws {'''
+    new = '''    // TreeNB[B1w3]: 原样激活已导入 p12，不重新签发、不重新导出。
+    public func activateStoredCertificate(p12Data: Data, password: String?) throws {
+        let cert = try Self.parse(p12Data, password: password)
+        let previousData = Keychain.shared.signingCertificate
+        let previousPassword = Keychain.shared.signingCertificatePassword
+        do {
+            try Keychain.shared.setSigningCertificate(p12Data, password: password)
+            saveCertificate(cert)
+            self.activeCertificate = ActiveSigningCertificate(certificate: cert, p12Data: p12Data, password: password)
+        } catch {
+            try? Keychain.shared.setSigningCertificate(previousData, password: previousPassword)
+            _ = try? loadActiveCertificate()
+            throw error
+        }
+    }
+
+    /// Sets active signing certificate in memory cache, encrypts and persists to Keychain.
+    public func setActiveCertificate(_ cert: ALTCertificate?) throws {'''
+    if old not in s:
+        raise SystemExit('FATAL[B1w3]: CertificateManager 激活方法锚点缺失')
+    s = s.replace(old, new, 1)
+    open(p, 'w', encoding='utf-8').write(s)
+    print('  B1w3 CertificateManager 原样证书激活已注入')
+PYB1W3
+
 # B1w. 多 Apple ID 保险库：凭据/团队/证书独立持久化，切换即激活（不重登）
 # ---------------------------------------------------------------------------
 # 用户侧需求：TreeNB 固定保存多 Apple ID；电脑侧载用过的 id 证书带过来继续用；
@@ -2123,20 +2397,125 @@ python3 - "$KEYCHAIN_FILE" "$IMPEXPORT_FILE" "$APPLE_IDS_FILE" <<'PYB1W'
 import sys
 kc_path, ie_path, ai_path = sys.argv[1:]
 
-# 1) Keychain: 保险库数据项
+# 1) Keychain: 保险库数据项必须区分“不存在”和“读取/写入失败”
 s = open(kc_path, encoding='utf-8').read()
 if 'TreeNB[B1w]' not in s:
     anchor = '    @KeychainItem(key: "deviceUDID")\n    public var deviceUDID: String?\n'
     if anchor not in s:
         raise SystemExit('FATAL[B1w]: Keychain deviceUDID 锚点缺失')
-    injection = '''
+    injection = r'''
     // TreeNB[B1w]: 多 Apple ID 保险库（每个 id 的账号/证书/团队/anisette 独立保存）
-    @KeychainItem(key: "tnbAccountVaultV1")
-    public var tnbAccountVaultData: Data?
+    public func readAccountVaultData() throws -> Data? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: Bundle.Info.appbundleIdentifier,
+            kSecAttrAccount as String: "tnbAccountVaultV1",
+            kSecAttrSynchronizable as String: true,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+        }
+        guard let data = result as? Data else {
+            throw NSError(domain: "TreeNB.Keychain", code: Int(errSecDecode))
+        }
+        return data
+    }
+
+    // TreeNB[B1w3]: 活跃账号状态必须可验证地写入，不能依赖丢弃错误的属性包装器。
+    public func setAccountCredentials(email: String?, password: String?, adsid: String?,
+                                      token: String?, anisetteIdentifier: String?, anisetteBlob: String?) throws {
+        let previous = (appleIDEmailAddress, appleIDPassword, appleIDAdsid,
+                        appleIDXcodeToken, identifier, adiPb)
+        do {
+            try setString(email, key: "appleIDEmailAddress")
+            try setString(password, key: "appleIDPassword")
+            try setString(adsid, key: "appleIDAdsid")
+            try setString(token, key: "appleIDXcodeToken")
+            try setString(anisetteIdentifier, key: "identifier")
+            try setString(anisetteBlob, key: "adiPb")
+            guard appleIDEmailAddress == email, appleIDPassword == password,
+                  appleIDAdsid == adsid, appleIDXcodeToken == token,
+                  identifier == anisetteIdentifier, adiPb == anisetteBlob else {
+                throw NSError(domain: "TreeNB.Keychain", code: Int(errSecVerifyFailed))
+            }
+        } catch {
+            try? setString(previous.0, key: "appleIDEmailAddress")
+            try? setString(previous.1, key: "appleIDPassword")
+            try? setString(previous.2, key: "appleIDAdsid")
+            try? setString(previous.3, key: "appleIDXcodeToken")
+            try? setString(previous.4, key: "identifier")
+            try? setString(previous.5, key: "adiPb")
+            throw error
+        }
+    }
+
+    private func setString(_ value: String?, key: String) throws {
+        if let value {
+            try keychain.set(value, key: key)
+        } else {
+            try keychain.remove(key)
+        }
+    }
+
+    // TreeNB[B1w3]: 原样保存账号切换所需的 p12 与密码。
+    public func setSigningCertificate(_ data: Data?, password: String?) throws {
+        let previousData = signingCertificate
+        let previousPassword = signingCertificatePassword
+        do {
+            if let data {
+                try keychain.set(data, key: "signingCertificate")
+            } else {
+                try keychain.remove("signingCertificate")
+            }
+            try setString(password, key: "signingCertificatePassword")
+            guard signingCertificate == data, signingCertificatePassword == password else {
+                throw NSError(domain: "TreeNB.Keychain", code: Int(errSecVerifyFailed))
+            }
+        } catch {
+            if let previousData {
+                try? keychain.set(previousData, key: "signingCertificate")
+            } else {
+                try? keychain.remove("signingCertificate")
+            }
+            try? setString(previousPassword, key: "signingCertificatePassword")
+            throw error
+        }
+    }
+
+    public func writeAccountVaultData(_ data: Data) throws {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: Bundle.Info.appbundleIdentifier,
+            kSecAttrAccount as String: "tnbAccountVaultV1",
+            kSecAttrSynchronizable as String: true,
+        ]
+        let attributes: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+        ]
+        let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            var addQuery = query
+            addQuery.merge(attributes) { _, new in new }
+            let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
+            guard addStatus == errSecSuccess else {
+                throw NSError(domain: NSOSStatusErrorDomain, code: Int(addStatus))
+            }
+        } else if status != errSecSuccess {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+        }
+    }
 '''
+    if 'import Security' not in s:
+        s = s.replace('import Foundation', 'import Foundation\nimport Security', 1)
     s = s.replace(anchor, anchor + injection, 1)
     open(kc_path, 'w', encoding='utf-8').write(s)
-    print('  B1w patched: Keychain.swift (account vault item)')
+    print('  B1w patched: Keychain.swift (throwing account vault item)')
 
 # 2) ImportExport: 纯解密/纯加密，供保险库导入导出而不覆盖当前账号
 s = open(ie_path, encoding='utf-8').read()
@@ -2254,7 +2633,7 @@ if 'TreeNB[B1w2]' not in s:
 '''
     new = '''                debugLog("[AppleIDsVC] Signed in for team: \\(result.team.name) (\\(result.team.identifier))")
                 // TreeNB[B1w2]: 登录成功后立即归档，切换时不再要求重新登录。
-                TNBAccountVault.shared.captureCurrentAsNewAccount(source: "local")
+                try TNBAccountVault.shared.captureCurrentAsNewAccount(source: "local")
                 didSignIn = true
 '''
     if old not in s:
@@ -2611,30 +2990,36 @@ fi
 # B3. 把 TreeNB 新增源码拷贝进上游树（让 xcodegen 能统一编译，避免重复 target 源）
 log "C. 挂载 TreeNB 适配源码到上游树"
 mkdir -p "$SSS/AltStore/TreeNB/Container" "$SSS/AltStore/TreeNB/Routing" "$SSS/AltWidget/TreeNB"
-cp "$ROOT/Sources/Container/"*.swift "$SSS/AltStore/TreeNB/Container/" 2>/dev/null || true
+copy_source() {
+  local source target target_dir="${!#}"
+  while [ "$#" -gt 1 ]; do
+    source="$1"
+    shift
+    [ -f "$source" ] || { echo "FATAL[B3]: 缺少适配源码 $source" >&2; exit 3; }
+    target="$target_dir/${source##*/}"
+    cp "$source" "$target_dir/" || { echo "FATAL[B3]: 无法复制 $source" >&2; exit 3; }
+    cmp -s "$source" "$target" || { echo "FATAL[B3]: 适配源码校验失败 $target" >&2; exit 3; }
+  done
+}
+copy_source "$ROOT"/Sources/Container/*.swift "$SSS/AltStore/TreeNB/Container/"
 # WidgetSettings.swift 需要 TNBWidgetStore/TNBWidgetSnapshot 等数据模型（定义在
 # TreeWidgetBridge.swift）。该文件只 import Foundation/UIKit/Security，无 WidgetKit 依赖，
 # 挂进主 App 与 Widget 两个 target 各编一份（不同 module，不冲突）。
-cp "$ROOT/Sources/Widget/TreeWidgetBridge.swift" "$SSS/AltStore/TreeNB/Container/" 2>/dev/null || true
-cp "$ROOT/Sources/Routing/"*.swift   "$SSS/AltStore/TreeNB/Routing/"  2>/dev/null || true
-# Husk 翻译层 UI / 数据层（APK 列表 + 游戏运行视图）挂进主 App source 树。
-# 这些文件 import HuskyEngine（独立 framework），由 project.yml 的 HuskyEngine target 提供。
-cp "$ROOT/Sources/Container/HuskyAPKStore.swift"  "$SSS/AltStore/TreeNB/Container/" 2>/dev/null || true
-cp "$ROOT/Sources/Container/HuskyAPKView.swift"   "$SSS/AltStore/TreeNB/Container/" 2>/dev/null || true
-cp "$ROOT/Sources/Container/HuskyGameView.swift"  "$SSS/AltStore/TreeNB/Container/" 2>/dev/null || true
+copy_source "$ROOT/Sources/Widget/TreeWidgetBridge.swift" "$SSS/AltStore/TreeNB/Container/"
+copy_source "$ROOT"/Sources/Routing/*.swift "$SSS/AltStore/TreeNB/Routing/"
 # SideStore.debugLog 兼容层（上游把它当 module 限定调用，单包后 module 不存在）。
 # 注意：不再复制 location_simulation_stubs.c —— IDevice 现已用带 location_simulation
 # 的自编译产物（见 build_idevice.sh / A6），再编 C 桩会 duplicate symbol。
-cp "$ROOT/Sources/Compat/SideStoreCompat.swift" "$SSS/AltStore/TreeNB/" 2>/dev/null || true
-# 闪屏抑制遮罩（需在 sceneWillEnterForeground 可见，挂到主 App 源码树根）
-cp "$ROOT/Sources/UI/TNBFlickerGuard.swift" "$SSS/AltStore/TreeNB/" 2>/dev/null || true
-cp "$ROOT/Sources/Widget/"*.swift    "$SSS/AltWidget/TreeNB/"         2>/dev/null || true
+copy_source "$ROOT/Sources/Compat/SideStoreCompat.swift" "$SSS/AltStore/TreeNB/"
+# 共享 iOS 15 兼容导航容器挂到主 App 源码树根
+copy_source "$ROOT/Sources/UI/AdaptiveNavigation.swift" "$SSS/AltStore/TreeNB/"
+copy_source "$ROOT"/Sources/Widget/*.swift "$SSS/AltWidget/TreeNB/"
 # LC 引擎桥接层挂进 LiveContainer 源码树（framework target 从这里编译）
 mkdir -p "$LC/LiveContainer/TreeNBBridge/include"
-cp "$ROOT/Sources/Bridge/LCEngineEntry.m"      "$LC/LiveContainer/TreeNBBridge/" 2>/dev/null || true
-cp "$ROOT/Sources/Bridge/include/"*            "$LC/LiveContainer/TreeNBBridge/include/" 2>/dev/null || true
+copy_source "$ROOT/Sources/Bridge/LCEngineEntry.m" "$LC/LiveContainer/TreeNBBridge/"
+copy_source "$ROOT"/Sources/Bridge/include/* "$LC/LiveContainer/TreeNBBridge/include/"
 # Spike 探针也挂进主 App（DEBUG 门禁）
-cp "$ROOT/Sources/Spike/"*.swift "$SSS/AltStore/TreeNB/" 2>/dev/null || true
+copy_source "$ROOT"/Sources/Spike/*.swift "$SSS/AltStore/TreeNB/"
 ok "适配源码已挂载（Container/Routing/Widget/Bridge/Spike/HuskyUI）"
 
 # ---------------------------------------------------------------------------

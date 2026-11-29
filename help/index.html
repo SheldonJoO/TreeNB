@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#050a07">
+<meta name="description" content="TreeNB Ⅱ 帮助中心：配对文件、免电脑安装、Apple ID 多账号、签名、树应用 JIT、错误排查与隐私反馈。">
+<link rel="canonical" href="https://treenb.idoer.help/help/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="TreeNB">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:title" content="TreeNB Ⅱ · 帮助中心">
+<meta property="og:description" content="先判断问题属于配对、账号、签名还是树应用启动，再按对应说明处理。">
+<meta property="og:url" content="https://treenb.idoer.help/help/">
+<meta property="og:image" content="https://treenb.idoer.help/assets/social-card.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@SheldonJo_O">
+<meta name="twitter:creator" content="@SheldonJo_O">
+<meta name="twitter:title" content="TreeNB Ⅱ · 帮助中心">
+<meta name="twitter:description" content="先判断问题属于配对、账号、签名还是树应用启动，再按对应说明处理。">
+<meta name="twitter:image" content="https://treenb.idoer.help/assets/social-card.png">
+<title>TreeNB Ⅱ · 帮助中心</title>
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<div class="shell">
+  <header class="site-header">
+    <a class="brand" href="../"><span class="brand-mark" aria-hidden="true"><img src="../assets/treenb-app-icon.png" alt="" width="120" height="120"></span><span><strong>TreeNB Ⅱ</strong><small>树应用 / 帮助中心</small></span></a>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="打开导航">菜单</button>
+    <nav class="site-nav" id="site-nav" aria-label="主导航"><a href="../#install">安装工作台</a><a href="./pairing-file/index.html">配对与使用</a><a href="./errors/index.html">错误排查</a><a href="./privacy/index.html">隐私与反馈</a><a href="https://github.com/SheldonJoO/TreeNB">开源项目</a></nav>
+  </header>
+  <main id="main">
+    <section class="hero">
+      <p class="eyebrow">TREE NB HELP // 2026-11-29</p>
+      <h1>遇到问题，<span>从这里开始。</span></h1>
+      <p class="lede">先判断问题属于配对、账号、签名还是树应用启动，再进入对应说明。不要因为一个报错同时删除配对文件和证书。</p>
+      <div class="meta-row"><span class="tag">适用于 v1.4.6 / 1307</span><span class="tag">中文说明</span><span class="tag">不要求上传账号材料</span></div>
+    </section>
+
+    <div class="grid two">
+      <article class="card path-card"><p class="kicker">01 / PAIRING</p><h3>配对文件与完整使用帮助</h3><p>免电脑安装、电脑更新配对、导入 TreeNB、Apple ID 多账号、两条签名路径、JIT 和更新限制。</p><a class="btn secondary small" href="pairing-file/index.html">打开完整帮助 →</a></article>
+      <article class="card path-card"><p class="kicker">02 / ERRORS</p><h3>可搜索的错误对照</h3><p>按错误码或报错原文查找原因与处理顺序，区分 OperationError 8、LCEngine 8、9120 和签名无效。</p><a class="btn secondary small" href="errors/index.html">搜索错误指南 →</a></article>
+      <article class="card path-card"><p class="kicker">03 / ACCOUNTS</p><h3>Apple ID、团队与证书</h3><p>多账号独立保存和切换、电脑证书原样复用、手机独立签名，以及证书已满时的用户确认边界。</p><a class="btn secondary small" href="pairing-file/index.html#accounts">查看账号说明 →</a></article>
+      <article class="card path-card"><p class="kicker">04 / GUEST</p><h3>树应用、JIT 与启动日志</h3><p>先分清 guest 启动失败还是侧载安装失败。代码签名、TweakLoader、JIT 与冷启动都有对应检查项。</p><a class="btn secondary small" href="pairing-file/index.html#jit">查看树应用说明 →</a></article>
+    </div>
+
+    <section class="section" aria-labelledby="triage-title">
+      <div class="section-head"><div><p class="eyebrow">05 / 快速分流</p><h2 id="triage-title">按“发生在哪里”选择入口</h2></div><p>同一个数字不代表同一个错误，先看错误域与完整原文。</p></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>你正在做什么</th><th>先看哪里</th><th>推荐入口</th></tr></thead>
+        <tbody>
+          <tr><td>第一次安装、复制命令</td><td>系统版本、Open Minis、LocalDevVPN、本地网页</td><td><a href="../#install">安装工作台</a></td></tr>
+          <tr><td>提示未配对或连接失败</td><td>配对文件、USB / VPN、设备解锁</td><td><a href="pairing-file/index.html#replace">更新配对文件</a></td></tr>
+          <tr><td>侧载时报 OperationError 8</td><td>当前 Apple ID 与团队是否有私钥</td><td><a href="errors/index.html#operation-8-active-certificate">证书缺失</a></td></tr>
+          <tr><td>提示 9120</td><td>Apple 免费账号 App ID 限额</td><td><a href="errors/index.html#appid-limit-9120">限额说明</a></td></tr>
+          <tr><td>树应用打开后闪回</td><td>guest 日志、JIT / JIT-less、签名状态</td><td><a href="errors/index.html#guest-code-signature">guest 排查</a></td></tr>
+          <tr><td>主包闪退或 EXC_BAD_ACCESS</td><td>系统 .ips、侧载日志、guest 日志</td><td><a href="errors/index.html#sigsegv">崩溃反馈</a></td></tr>
+        </tbody>
+      </table></div>
+    </section>
+
+    <section class="section" aria-labelledby="feedback-title">
+      <div class="section-head"><div><p class="eyebrow">06 / 仍然无法解决</p><h2 id="feedback-title">按这三步准备反馈</h2></div></div>
+      <ol class="steps card">
+        <li><h3>先打开 App 内「错误对照」</h3><p>按页面给出的方案处理，重新复现一次，并记录完整错误码。</p></li>
+        <li><h3>导出正确的日志</h3><p>侧载安装与树应用启动分别有日志；不要把它们混成一份。</p></li>
+        <li><h3>检查后发送邮件</h3><p>发送到 <a href="mailto:zhuxiandong@gmail.com">zhuxiandong@gmail.com</a>，附上系统版本、TreeNB 版本和复现步骤。</p></li>
+      </ol>
+      <div class="notice"><strong>不要发送：</strong>Apple ID 密码、验证码、p12、私钥、Token、完整配对文件、UDID 或 anisette 密钥。<a href="privacy/index.html">查看完整隐私说明</a>。</div>
+      <div class="actions"><a class="btn" href="errors/index.html">搜索错误指南</a><a class="btn secondary" href="privacy/index.html">安全反馈清单</a><a class="btn secondary" href="mailto:zhuxiandong@gmail.com?subject=TreeNB%20%E9%94%99%E8%AF%AF%E5%8F%8D%E9%A6%88">发送邮件</a></div>
+    </section>
+  </main>
+  <footer class="site-footer"><div class="footer-row"><span>TreeNB Ⅱ · 帮助中心</span><span>不同版本界面可能略有差异</span></div><div class="footer-links"><a href="../">安装工作台</a><a href="pairing-file/index.html">配对与账号</a><a href="errors/index.html">错误排查</a><a href="privacy/index.html">隐私与反馈</a><a href="../updates/latest.json">更新清单</a></div></footer>
+</div>
+<script src="../assets/site.js"></script>
+</body>
+</html>

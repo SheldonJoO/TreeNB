@@ -143,19 +143,27 @@ struct BootstrapCenterView: View {
             }
         }
         .sheet(isPresented: $showPairingImporter) {
-            PairingImporter { data in
+            TNBDataImporter { result in
                 showPairingImporter = false
-                importPairing(data)
-            } onCancel: {
-                showPairingImporter = false
+                switch result {
+                case .success(let data): importPairing(data)
+                case .failure(let error):
+                    guard (error as? CocoaError)?.code != .userCancelled else { return }
+                    resultText = "配对文件读取失败：\(error.localizedDescription)"
+                    showResult = true
+                }
             }
         }
         .sheet(isPresented: $showSystemIPAImporter) {
-            SystemIPAImporter { url in
+            SystemIPAImporter { result in
                 showSystemIPAImporter = false
-                Task { await installSystemIPA(url) }
-            } onCancel: {
-                showSystemIPAImporter = false
+                switch result {
+                case .success(let url): Task { await installSystemIPA(url) }
+                case .failure(let error):
+                    guard (error as? CocoaError)?.code != .userCancelled else { return }
+                    resultText = "IPA 读取失败：\(error.localizedDescription)"
+                    showResult = true
+                }
             }
         }
         .alert("配置结果", isPresented: $showResult) {
@@ -190,17 +198,14 @@ struct BootstrapCenterView: View {
         }
 
         stepText = "正在导入签名证书…"
-        LCEngineEntry.removeJITLessCertificate()
-        LCEngineEntry.importJITLessCertificate(active.p12Data, password: active.password ?? "")
-        hasCert = LCEngineEntry.hasJITLessCertificate()
-        hasAccount = true
-
-        guard hasCert else {
+        guard LCEngineEntry.importJITLessCertificate(active.p12Data, password: active.password ?? "") else {
             isWorking = false
-            resultText = "证书导入失败，请重试或到「证书设置」手动导入 p12。"
+            resultText = "证书验证失败，原证书未改动。请重新登录 Apple ID 或手动导入正确的 p12。"
             showResult = true
             return
         }
+        hasCert = LCEngineEntry.hasJITLessCertificate()
+        hasAccount = true
 
         // 2) 重签所有已装应用（让已有的 guest 也能免 JIT 启动）
         stepText = "正在重签所有应用…"
@@ -221,6 +226,7 @@ struct BootstrapCenterView: View {
     private func installSystemIPA(_ url: URL) async {
         isWorking = true
         installEvent = "准备安装…"
+        defer { try? FileManager.default.removeItem(at: url) }
         let result = await TNBInstallEngine.shared.install(ipaURL: url) { event in
             Task { @MainActor in
                 self.installEvent = event.message
@@ -237,8 +243,9 @@ struct BootstrapCenterView: View {
     }
 
     private func importPairing(_ data: Data) {
-        guard let text = String(data: data, encoding: .utf8), !text.isEmpty else {
-            resultText = "配对文件读取失败，请确认选的是 .mobiledevicepairing 文件。"
+        guard data.count <= 4 * 1024 * 1024,
+              let text = String(data: data, encoding: .utf8), !text.isEmpty else {
+            resultText = "配对文件读取失败，请确认文件有效且不超过 4 MB。"
             showResult = true
             return
         }
@@ -278,8 +285,7 @@ private struct StatusRow: View {
 
 // MARK: - 系统安装 IPA 选择器（返回 URL，供引擎读取文件路径）
 private struct SystemIPAImporter: UIViewControllerRepresentable {
-    let onPick: (URL) -> Void
-    let onCancel: () -> Void
+    let onResult: (Result<URL, Error>) -> Void
 
     func makeUIViewController(context: Context) -> IPAHostVC {
         let vc = IPAHostVC()
@@ -287,7 +293,7 @@ private struct SystemIPAImporter: UIViewControllerRepresentable {
         return vc
     }
     func updateUIViewController(_ ui: IPAHostVC, context: Context) {}
-    func makeCoordinator() -> Coordinator { Coordinator(onPick: onPick, onCancel: onCancel) }
+    func makeCoordinator() -> Coordinator { Coordinator(onResult: onResult) }
 
     final class IPAHostVC: UIViewController {
         weak var coordinator: Coordinator?
@@ -307,77 +313,29 @@ private struct SystemIPAImporter: UIViewControllerRepresentable {
     }
 
     final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        let onPick: (URL) -> Void
-        let onCancel: () -> Void
-        init(onPick: @escaping (URL) -> Void, onCancel: @escaping () -> Void) {
-            self.onPick = onPick; self.onCancel = onCancel
-        }
+        let onResult: (Result<URL, Error>) -> Void
+        init(onResult: @escaping (Result<URL, Error>) -> Void) { self.onResult = onResult }
         func documentPicker(_ controller: UIDocumentPickerViewController,
                             didPickDocumentsAt urls: [URL]) {
             guard let url = urls.first else { return }
-            let accessed = url.startAccessingSecurityScopedResource()
             let dest = FileManager.default.temporaryDirectory
                 .appendingPathComponent("tnb-system-install-\(UUID().uuidString).ipa")
-            // FileManager.copyItem(at:to:) 返回 Void（不是 URL），且签名是 (at:to:)。
-            // 上一版既写反了参数、又以为它返回 URL，CI 全量编译两次才暴露。
-            // 正确语义：复制成功后把目标 URL（dest）交给 onPick。
-            let copyOK = (try? FileManager.default.copyItem(at: url, to: dest)) != nil
-            if accessed { url.stopAccessingSecurityScopedResource() }
-            controller.dismiss(animated: false) { [weak self] in
-                if copyOK { self?.onPick(dest) } else { self?.onCancel() }
+            let result: Result<URL, Error>
+            do {
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                try FileManager.default.copyItem(at: url, to: dest)
+                result = .success(dest)
+            } catch {
+                try? FileManager.default.removeItem(at: dest)
+                result = .failure(error)
             }
+            controller.dismiss(animated: false) { [weak self] in self?.onResult(result) }
         }
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-            controller.dismiss(animated: false) { [weak self] in self?.onCancel() }
-        }
-    }
-}
-
-// MARK: - 配对文件选择器
-private struct PairingImporter: UIViewControllerRepresentable {
-    let onPick: (Data) -> Void
-    let onCancel: () -> Void
-
-    func makeUIViewController(context: Context) -> PairingHostVC {
-        let vc = PairingHostVC()
-        vc.coordinator = context.coordinator
-        return vc
-    }
-    func updateUIViewController(_ ui: PairingHostVC, context: Context) {}
-    func makeCoordinator() -> Coordinator { Coordinator(onPick: onPick, onCancel: onCancel) }
-
-    final class PairingHostVC: UIViewController {
-        weak var coordinator: Coordinator?
-        private var presented = false
-        override func viewDidAppear(_ animated: Bool) {
-            super.viewDidAppear(animated)
-            guard !presented, let coordinator else { return }
-            presented = true
-            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data, .item, .xml], asCopy: true)
-            picker.delegate = coordinator
-            picker.allowsMultipleSelection = false
-            present(picker, animated: false)
-        }
-    }
-
-    final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        let onPick: (Data) -> Void
-        let onCancel: () -> Void
-        init(onPick: @escaping (Data) -> Void, onCancel: @escaping () -> Void) {
-            self.onPick = onPick; self.onCancel = onCancel
-        }
-        func documentPicker(_ controller: UIDocumentPickerViewController,
-                            didPickDocumentsAt urls: [URL]) {
-            guard let url = urls.first else { return }
-            let accessed = url.startAccessingSecurityScopedResource()
-            let data = try? Data(contentsOf: url)
-            if accessed { url.stopAccessingSecurityScopedResource() }
             controller.dismiss(animated: false) { [weak self] in
-                if let data { self?.onPick(data) } else { self?.onCancel() }
+                self?.onResult(.failure(CocoaError(.userCancelled)))
             }
-        }
-        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-            controller.dismiss(animated: false) { [weak self] in self?.onCancel() }
         }
     }
 }

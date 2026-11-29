@@ -72,11 +72,10 @@ final class HuskyAPKStore: ObservableObject {
 
     /// 按扫描结果给出具体原因，避免笼统的「需要 Java 运行时或非 arm 架构」。
     private static func unsupportedReason(engine: String, abis: [String], dexCount: Int32) -> String {
-        let hasARM = abis.contains { $0 == "arm64-v8a" || $0 == "armeabi-v7a" || $0 == "armeabi" }
-        if !hasARM {
+        if !abis.contains("arm64-v8a") {
             return abis.isEmpty
                 ? "未检测到 native 库（可能是纯 Java 应用），翻译层暂不支持"
-                : "仅含 \(abis.joined(separator: "/")) 架构，本翻译层只支持 arm 架构"
+                : "仅含 \(abis.joined(separator: "/")) 架构，本翻译层只支持 arm64"
         }
         if engine == "Unity 6" {
             return "Unity 6 暂不支持，可尝试 Unity 2022 及更早版本"
@@ -89,38 +88,41 @@ final class HuskyAPKStore: ObservableObject {
 
     /// 从文件选择器导入一个或多个 APK。返回新导入的 app id。
     @discardableResult
-    func importAPKs(from urls: [URL]) -> String? {
+    func importAPKs(from urls: [URL]) throws -> String {
         let apkURLs = urls.filter { $0.pathExtension.lowercased() == "apk" }
-        guard let first = apkURLs.first else { return nil }
+        guard let first = apkURLs.first else {
+            throw CocoaError(.fileReadUnsupportedScheme)
+        }
 
-        // 用文件名 + 大小做稳定 id（同一批分拆包共用前缀时归到同一 app）。
         let base = (first.deletingPathExtension().lastPathComponent as NSString)
             .replacingOccurrences(of: " ", with: "_")
-        let id = "\(base)-\(first.fileSize)-\(Int(Date().timeIntervalSince1970))"
+        let id = UUID().uuidString
         let dir = root.appendingPathComponent(id, isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let fm = FileManager.default
+        var completed = false
+        defer {
+            if !completed { try? fm.removeItem(at: dir) }
+        }
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
 
         var saved: [String] = []
         for (index, url) in apkURLs.enumerated() {
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
             let name = index == 0 ? "base.apk" : "split\(index).apk"
             let dst = dir.appendingPathComponent(name)
-            if url.isFileURL {
-                try? FileManager.default.copyItem(at: url, to: dst)
-            }
-            // 主包优先：base 排第一，其余按序。
+            try fm.copyItem(at: url, to: dst)
             saved.append(dst.path)
         }
-        guard !saved.isEmpty else { return nil }
 
         let info = describe(apks: saved)
-        let app = HuskyApp(id: id, apks: saved, label: base,
-                           engine: info.engine, supported: info.supported, detail: info.detail)
-        // 缓存描述，避免每次列表都重扫（重扫较慢）。
-        let meta: [String: Any] = ["label": app.label, "engine": app.engine,
-                                   "supported": app.supported, "detail": app.detail]
-        try? JSONSerialization.data(withJSONObject: meta).write(to: dir.appendingPathComponent("meta.json"))
+        let meta: [String: Any] = ["label": base, "engine": info.engine,
+                                   "supported": info.supported, "detail": info.detail]
+        let data = try JSONSerialization.data(withJSONObject: meta)
+        try data.write(to: dir.appendingPathComponent("meta.json"), options: .atomic)
 
         reload()
+        completed = true
         return id
     }
 
@@ -160,6 +162,11 @@ final class HuskyAPKStore: ObservableObject {
             } else {
                 let info = describe(apks: apks)
                 engine = info.engine; supported = info.supported; detail = info.detail
+                let fresh: [String: Any] = ["label": label, "engine": engine,
+                                           "supported": supported, "detail": detail]
+                if let data = try? JSONSerialization.data(withJSONObject: fresh) {
+                    try? data.write(to: dir.appendingPathComponent("meta.json"), options: .atomic)
+                }
             }
             result.append(HuskyApp(id: dir.lastPathComponent, apks: apks, label: label,
                                    engine: engine, supported: supported, detail: detail))
@@ -205,24 +212,15 @@ final class HuskyAPKStore: ObservableObject {
             error: &err)
         let ready = Int(ready32)
         if ready < 0 {
-            return (0, err as String? ?? "AOT 转换失败")
+            return (-1, err as String? ?? "AOT 转换失败")
         }
         // 证书链提取失败时 err 会是警告（ready >= 0），透传给 UI 提示。
         let warning = (err as String?) ?? ""
         return (ready, warning.isEmpty ? nil : warning)
     }
 
-    func remove(_ app: HuskyApp) {
-        try? FileManager.default.removeItem(at: root.appendingPathComponent(app.id))
+    func remove(_ app: HuskyApp) throws {
+        try FileManager.default.removeItem(at: root.appendingPathComponent(app.id))
         reload()
-    }
-}
-
-private extension URL {
-    var isDir: Bool {
-        (try? resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
-    }
-    var fileSize: Int {
-        (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? Int) ?? 0
     }
 }

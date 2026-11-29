@@ -182,10 +182,9 @@
 
 - (BOOL)engineIsSupported:(NSString *)engine dexCount:(int)dexCount abis:(NSArray<NSString *> *)abis libraries:(NSArray<NSString *> *)libraries {
     // 对齐 TLReport.nativeEngine：
-    // 1) 必须含 arm64 或 arm32 ABI（纯 x86 不行）；无原生库但有 DEX = Java，当前不支持。
+    // 1) 必须含 arm64 ABI；AOT 与翻译层只处理 AArch64，纯 x86/arm32 都不行。
     if (abis.count == 0) return NO;
-    BOOL hasARM = [abis containsObject:@"arm64-v8a"] || [abis containsObject:@"armeabi-v7a"] || [abis containsObject:@"armeabi"];
-    if (!hasARM) return NO;
+    if (![abis containsObject:@"arm64-v8a"]) return NO;
 
     // 2) 有原生引擎驱动的才支持。SDL/Python/Flutter 走 Java runtime（这里不支持），
     //    Cocos 只有 Geometry Dash（带 libfmod.so）走原生驱动。

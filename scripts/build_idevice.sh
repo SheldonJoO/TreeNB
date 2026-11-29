@@ -4,7 +4,7 @@
 # 背景：SideStore/idevice 官方 release 的 ios-arm64/libidevice_ffi.a 未编
 # location_simulation feature（nm 实测四个定位符号全缺）。上游 openSSS 的
 # DeviceGateway/Package.swift 注释明确写了：正确做法是用本地自编译、开了该
-# feature 的 xcframework。本脚本在 CI（macos-15-intel / Xcode 16.4）与本地
+# feature 的 xcframework。本脚本在 CI（macos-26 / Xcode 26）与本地
 # 通用地把 SideStore fork 固定到 PIN commit，只编 iOS device arm64 slice，
 # 打包成单 slice xcframework 落地到 openSSS 的 local/ 路径（A6 用本地 path
 # 引用，不需要 checksum，也不会被 SPM 当成缺失的 binary artifact）。

@@ -9,7 +9,7 @@ TREENB_DISPLAY_NAME = 树应用
 TREENB_URL_SCHEME = openssai
 
 // —— 平台 ——
-// openSSS 主工程 iOS 15；TreeWidget iOS 16，用 @available 门禁（见方案 §风险5）
+// 主 App 与内嵌 Widget 均为 iOS 15；新 API 在源码中用 @available 门禁
 IPHONEOS_DEPLOYMENT_TARGET = 15.0
 SUPPORTED_PLATFORMS = iphoneos
 SDKROOT = iphoneos
@@ -32,3 +32,7 @@ LEGACY_LC_GROUP = group.com.kdt.livecontainer
 // —— 模块名（openSSS 引擎层叫 SideStore，保持不变以复用其依赖） ——
 OPENSSS_MODULE = SideStore
 LC_ENGINE_MODULE = LiveContainerShared
+
+// TreeNB 时间戳版本号（patch_upstream.sh A0.2 每次构建写入）
+MARKETING_VERSION = 1.0.261129
+CURRENT_PROJECT_VERSION = 202611290849

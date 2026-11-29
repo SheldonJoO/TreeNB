@@ -18,6 +18,7 @@
 //
 
 import Foundation
+import Security
 import UIKit
 import CoreData
 import CryptoKit
@@ -91,6 +92,13 @@ private struct TNVaultContainer: Codable {
     var accounts: [TNBAccountRecord]
 }
 
+private struct TNVaultTeamSnapshot {
+    let account: Account
+    let team: Team?
+    let previousAccount: Account?
+    let createdAccount: Bool
+}
+
 // MARK: - 保险库
 
 @MainActor
@@ -98,6 +106,7 @@ final class TNBAccountVault: ObservableObject {
     static let shared = TNBAccountVault()
 
     @Published private(set) var accounts: [TNBAccountRecord] = []
+    @Published private(set) var loadError: String?
 
     private var currentID: UUID?
 
@@ -108,24 +117,29 @@ final class TNBAccountVault: ObservableObject {
     // MARK: 读取 / 持久化
 
     func reload() {
-        guard let data = Keychain.shared.tnbAccountVaultData,
-              let container = try? JSONDecoder().decode(TNVaultContainer.self, from: data) else {
-            migrateFromCurrentState()
-            return
-        }
-        self.accounts = Self.deduplicated(container.accounts, preferredID: container.currentID)
-        self.currentID = container.currentID ?? container.accounts.first(where: {
-            $0.email.caseInsensitiveCompare(Keychain.shared.appleIDEmailAddress ?? "") == .orderedSame
-        })?.id
-        if let currentID, !accounts.contains(where: { $0.id == currentID }) {
-            self.currentID = accounts.first(where: {
+        loadError = nil
+        do {
+            guard let data = try Keychain.shared.readAccountVaultData() else {
+                migrateFromCurrentState()
+                return
+            }
+            let container = try JSONDecoder().decode(TNVaultContainer.self, from: data)
+            let deduplicated = Self.deduplicated(container.accounts, preferredID: container.currentID)
+            self.accounts = deduplicated
+            self.currentID = container.currentID ?? deduplicated.first(where: {
                 $0.email.caseInsensitiveCompare(Keychain.shared.appleIDEmailAddress ?? "") == .orderedSame
-            })?.id ?? accounts.first?.id
-        }
-        if accounts.isEmpty {
-            migrateFromCurrentState()
-        } else if self.accounts != container.accounts {
-            persist()
+            })?.id
+            if let currentID, !accounts.contains(where: { $0.id == currentID }) {
+                self.currentID = accounts.first(where: {
+                    $0.email.caseInsensitiveCompare(Keychain.shared.appleIDEmailAddress ?? "") == .orderedSame
+                })?.id ?? accounts.first?.id
+            }
+            if deduplicated != container.accounts {
+                try persist()
+            }
+        } catch {
+            loadError = "已保存账号读取失败，已停止自动迁移以保护原数据。请先导出备份或重启设备后重试。"
+            debugLog("[TreeNB][Vault] read failed: \((error as NSError).domain) \((error as NSError).code)")
         }
     }
 
@@ -168,13 +182,27 @@ final class TNBAccountVault: ObservableObject {
         return result
     }
 
-    private func persist() {
-        let container = TNVaultContainer(version: 1, currentID: currentID, accounts: accounts)
-        if let data = try? JSONEncoder().encode(container) {
-            Keychain.shared.tnbAccountVaultData = data
+    private func persist() throws {
+        let data = try JSONEncoder().encode(
+            TNVaultContainer(version: 1, currentID: currentID, accounts: accounts)
+        )
+        try Keychain.shared.writeAccountVaultData(data)
+        guard try Keychain.shared.readAccountVaultData() == data else {
+            throw TNVaultError.persistenceVerificationFailed
         }
         objectWillChange.send()
         NotificationCenter.default.post(name: .tnbAccountVaultChanged, object: nil)
+    }
+
+    private func commit(previousAccounts: [TNBAccountRecord], previousCurrentID: UUID?) throws {
+        do {
+            try persist()
+        } catch {
+            accounts = previousAccounts
+            currentID = previousCurrentID
+            objectWillChange.send()
+            throw error
+        }
     }
 
     var activeAccount: TNBAccountRecord? {
@@ -253,14 +281,21 @@ final class TNBAccountVault: ObservableObject {
             self.currentID = all.first?.id
         }
         self.accounts = all
-        persist()
-        debugLog("[TreeNB][Vault] migrated \(all.count) Apple ID(s) into account vault")
+        do {
+            try persist()
+            debugLog("[TreeNB][Vault] migrated \(all.count) Apple ID(s) into account vault")
+        } catch {
+            loadError = "当前账号状态保存失败，未完成保险库迁移。请重启后重试。"
+            debugLog("[TreeNB][Vault] migration write failed: \((error as NSError).domain) \((error as NSError).code)")
+        }
     }
 
     // MARK: 保存当前状态（切换前先归档，避免凭据丢失）
 
     /// 把当前 Keychain/证书/anisette 的瞬时状态写回当前激活记录。
-    func captureCurrent() {
+    func captureCurrent() throws {
+        let previousAccounts = accounts
+        let previousCurrentID = currentID
         let keychain = Keychain.shared
         guard let email = keychain.appleIDEmailAddress, !email.isEmpty else { return }
         var target = record(forEmail: email)
@@ -308,19 +343,21 @@ final class TNBAccountVault: ObservableObject {
         }
         accounts[index].updatedAt = Date()
         currentID = accounts[index].id
-        persist()
+        try commit(previousAccounts: previousAccounts, previousCurrentID: previousCurrentID)
     }
 
     /// 登录新 Apple ID 完成后调用；同一 Apple ID 更新原记录，不制造重复账号。
-    func captureCurrentAsNewAccount(source: String = "local") {
-        captureCurrent()
+    func captureCurrentAsNewAccount(source: String = "local") throws {
+        try captureCurrent()
+        let previousAccounts = accounts
+        let previousCurrentID = currentID
         guard let email = Keychain.shared.appleIDEmailAddress,
               let index = accounts.firstIndex(where: {
                   $0.email.caseInsensitiveCompare(email) == .orderedSame
               }) else { return }
         accounts[index].source = source
         currentID = accounts[index].id
-        persist()
+        try commit(previousAccounts: previousAccounts, previousCurrentID: previousCurrentID)
     }
 
     private func storeCertificate(_ p12: Data, password: String?, at record: inout TNBAccountRecord) {
@@ -341,7 +378,7 @@ final class TNBAccountVault: ObservableObject {
 
     /// 切到某个已保存的 Apple ID / 团队。不需要重新输入账号密码。
     func activate(accountID: UUID, teamIdentifier: String?) async throws {
-        captureCurrent()
+        try captureCurrent()
         guard let index = accounts.firstIndex(where: { $0.id == accountID }) else {
             throw TNVaultError.accountNotFound
         }
@@ -351,8 +388,7 @@ final class TNBAccountVault: ObservableObject {
         if let requestedTeam {
             guard Self.isValidTeamIdentifier(requestedTeam) else { throw TNVaultError.invalidTeam }
             if !record.teams.contains(where: { $0.identifier == requestedTeam }) {
-                let team = TNBTeamRecord(identifier: requestedTeam, name: "手动添加的团队", type: "开发者团队")
-                record.teams.append(team)
+                record.teams.append(TNBTeamRecord(identifier: requestedTeam, name: "手动添加的团队", type: "开发者团队"))
             }
         }
         let targetTeamID = requestedTeam ?? record.teams.first?.identifier
@@ -362,49 +398,110 @@ final class TNBAccountVault: ObservableObject {
             storedCertificate = cachedCertificate(for: teamID)
         }
         guard let storedCertificate else { throw TNVaultError.missingCertificate }
-        let certificate = try CertificateManager.parse(storedCertificate.p12, password: storedCertificate.password)
 
-        if let targetTeamID { try ensureTeamRecord(email: record.email, teamID: targetTeamID) }
         let manager = CertificateManager.shared
-        let previousCertificate = manager.activeCertificate?.certificate
         let context = DatabaseManager.shared.viewContext
-        let previousTeamID = ((try? context.fetch(Team.fetchRequest())) ?? [])
-            .first(where: { $0.isActiveTeam })?.identifier
+        let previousCertificate = manager.activeCertificate
+        let previousAccounts = accounts
+        let previousCurrentID = currentID
+        let previousKeychain = Keychain.shared
+        let previousEmail = previousKeychain.appleIDEmailAddress
+        let previousPassword = previousKeychain.appleIDPassword
+        let previousAdsid = previousKeychain.appleIDAdsid
+        let previousToken = previousKeychain.appleIDXcodeToken
+        let previousAnisetteIdentifier = AnisetteConfigManager.shared.anisetteIdentifier
+        let previousAnisetteBlob = AnisetteConfigManager.shared.anisetteAdiBlob
+        let previousActiveAppsLimit = UserDefaults.standard.activeAppsLimit
+        let previousState = try databaseActivationState()
+        let teamSnapshot = try targetTeamID.map { try ensureTeamRecord(email: record.email, teamID: $0) }
+        var rollbackError: Error?
 
         do {
-            try manager.setActiveCertificate(certificate)
+            try manager.activateStoredCertificate(p12Data: storedCertificate.p12, password: storedCertificate.password)
             if let teamID = targetTeamID {
                 try await AuthManager.shared.switchActiveTeam(to: teamID)
             } else {
                 await AuthManager.shared.signOut(keepCertificate: true, keepAnisetteData: true)
             }
-        } catch {
-            if let previousTeamID {
-                try? await AuthManager.shared.switchActiveTeam(to: previousTeamID)
+
+            try previousKeychain.setAccountCredentials(
+                email: record.email, password: record.password, adsid: record.adsid,
+                token: record.xcodeToken, anisetteIdentifier: record.anisetteIdentifier,
+                anisetteBlob: record.anisetteAdiBlob
+            )
+            AnisetteDataManager.shared.clearCache()
+
+            guard let updatedIndex = accounts.firstIndex(where: { $0.id == accountID }) else {
+                throw TNVaultError.accountNotFound
             }
-            try? manager.setActiveCertificate(previousCertificate)
+            accounts[updatedIndex] = record
+            storeCertificate(storedCertificate.p12, password: storedCertificate.password, at: &accounts[updatedIndex])
+            accounts[updatedIndex].activeTeamIdentifier = targetTeamID
+            accounts[updatedIndex].updatedAt = Date()
+            currentID = accountID
+            try commit(previousAccounts: previousAccounts, previousCurrentID: previousCurrentID)
+            debugLog("[TreeNB][Vault] activated account team=\(targetTeamID ?? "none") cert=true")
+        } catch {
+            do {
+                try previousKeychain.setAccountCredentials(
+                    email: previousEmail, password: previousPassword, adsid: previousAdsid,
+                    token: previousToken, anisetteIdentifier: previousAnisetteIdentifier,
+                    anisetteBlob: previousAnisetteBlob
+                )
+                if let previousCertificate {
+                    try manager.activateStoredCertificate(p12Data: previousCertificate.p12Data,
+                                                         password: previousCertificate.password)
+                } else {
+                    try manager.setActiveCertificate(nil)
+                }
+            } catch {
+                rollbackError = error
+                debugLog("[TreeNB][Vault] Keychain rollback failed: \((error as NSError).domain) \((error as NSError).code)")
+            }
+            AnisetteDataManager.shared.clearCache()
+            UserDefaults.standard.activeAppsLimit = previousActiveAppsLimit
+            do {
+                try restoreDatabaseActivation(previousState, teamSnapshot: teamSnapshot)
+            } catch {
+                debugLog("[TreeNB][Vault] rollback failed: \((error as NSError).domain) \((error as NSError).code)")
+                throw TNVaultError.activationRollbackFailed(error)
+            }
+            if let rollbackError { throw TNVaultError.activationRollbackFailed(rollbackError) }
             throw error
         }
+    }
 
-        let keychain = Keychain.shared
-        keychain.appleIDEmailAddress = record.email
-        keychain.appleIDPassword = record.password
-        keychain.appleIDAdsid = record.adsid
-        keychain.appleIDXcodeToken = record.xcodeToken
-        AnisetteConfigManager.shared.anisetteIdentifier = record.anisetteIdentifier
-        AnisetteConfigManager.shared.anisetteAdiBlob = record.anisetteAdiBlob
-        AnisetteDataManager.shared.clearCache()
+    private func databaseActivationState() throws -> (accountIdentifier: String?, teamIdentifier: String?) {
+        let context = DatabaseManager.shared.viewContext
+        let accounts = try context.fetch(Account.fetchRequest())
+        let teams = try context.fetch(Team.fetchRequest())
+        return (accounts.first(where: { $0.isActiveAccount })?.identifier,
+                teams.first(where: { $0.isActiveTeam })?.identifier)
+    }
 
-        guard let updatedIndex = accounts.firstIndex(where: { $0.id == accountID }) else {
-            throw TNVaultError.accountNotFound
+    private func restoreDatabaseActivation(_ state: (accountIdentifier: String?, teamIdentifier: String?),
+                                            teamSnapshot: TNVaultTeamSnapshot?) throws {
+        let context = DatabaseManager.shared.viewContext
+        context.refreshAllObjects()
+        if let teamSnapshot {
+            if let team = teamSnapshot.team, !team.isDeleted {
+                context.delete(team)
+            } else {
+                teamSnapshot.team?.account = teamSnapshot.previousAccount
+            }
+            if teamSnapshot.createdAccount && !teamSnapshot.account.isDeleted {
+                context.delete(teamSnapshot.account)
+            }
         }
-        accounts[updatedIndex] = record
-        storeCertificate(storedCertificate.p12, password: storedCertificate.password, at: &accounts[updatedIndex])
-        accounts[updatedIndex].activeTeamIdentifier = targetTeamID
-        accounts[updatedIndex].updatedAt = Date()
-        currentID = accountID
-        persist()
-        debugLog("[TreeNB][Vault] activated \(record.email) team=\(targetTeamID ?? "none") cert=true")
+        let accounts = try context.fetch(Account.fetchRequest())
+        for account in accounts {
+            account.isActiveAccount = account.identifier == state.accountIdentifier
+        }
+        let teams = try context.fetch(Team.fetchRequest())
+        for team in teams {
+            team.isActiveTeam = team.identifier == state.teamIdentifier
+        }
+        try context.save()
     }
 
     nonisolated static func isValidTeamIdentifier(_ value: String) -> Bool {
@@ -430,44 +527,60 @@ final class TNBAccountVault: ObservableObject {
         return nil
     }
 
-    private func ensureTeamRecord(email: String, teamID: String) throws {
+    private func ensureTeamRecord(email: String, teamID: String) throws -> TNVaultTeamSnapshot {
         let context = DatabaseManager.shared.viewContext
-
         let accountRequest = Account.fetchRequest()
         accountRequest.predicate = NSPredicate(format: "%K ==[c] %@", #keyPath(Account.appleID), email)
-        let account: NSManagedObject
-        if let existing = (try? context.fetch(accountRequest))?.first {
-            account = existing
-        } else if let entity = NSEntityDescription.entity(forEntityName: "Account", in: context) {
-            account = NSManagedObject(entity: entity, insertInto: context)
-            account.setValue(email, forKey: "appleID")
-            account.setValue(UUID().uuidString, forKey: "identifier")
-            account.setValue("", forKey: "firstName")
-            account.setValue("", forKey: "lastName")
-            account.setValue(false, forKey: "isActiveAccount")
+        let existingAccount = try context.fetch(accountRequest).first
+        let account: Account
+        let createdAccount: Bool
+        if let existingAccount {
+            account = existingAccount
+            createdAccount = false
         } else {
-            return
+            guard let entity = NSEntityDescription.entity(forEntityName: "Account", in: context) else {
+                throw TNVaultError.databaseUnavailable
+            }
+            account = NSManagedObject(entity: entity, insertInto: context) as! Account
+            account.appleID = email
+            account.identifier = UUID().uuidString
+            account.firstName = ""
+            account.lastName = ""
+            account.isActiveAccount = false
+            createdAccount = true
         }
 
         let teamRequest = Team.fetchRequest()
         teamRequest.predicate = NSPredicate(format: "%K == %@", #keyPath(Team.identifier), teamID)
-        let existingTeam = (try? context.fetch(teamRequest))?.first
-        if let existingTeam {
-            if existingTeam.account !== account {
-                existingTeam.setValue(account, forKey: "account")
-                try context.save()
+        let existingTeam = try context.fetch(teamRequest).first
+        let previousAccount = existingTeam?.account
+        var insertedTeam: Team?
+        do {
+            if let existingTeam {
+                if existingTeam.account !== account {
+                    existingTeam.account = account
+                    try context.save()
+                }
+                return TNVaultTeamSnapshot(account: account, team: nil,
+                                           previousAccount: previousAccount, createdAccount: createdAccount)
             }
-            return
-        }
-        guard let entity = NSEntityDescription.entity(forEntityName: "Team", in: context) else { return }
-        let team = NSManagedObject(entity: entity, insertInto: context)
-        team.setValue(teamID, forKey: "identifier")
-        team.setValue("TreeNB 导入的团队", forKey: "name")
-        team.setValue(NSNumber(value: 0), forKey: "typeValue")
-        team.setValue(false, forKey: "isActiveTeam")
-        team.setValue(account, forKey: "account")
-        do { try context.save() } catch {
-            debugLog("[TreeNB][Vault] failed to save team \(teamID): \(error)")
+            guard let entity = NSEntityDescription.entity(forEntityName: "Team", in: context) else {
+                throw TNVaultError.databaseUnavailable
+            }
+            let team = NSManagedObject(entity: entity, insertInto: context) as! Team
+            team.identifier = teamID
+            team.name = "TreeNB 导入的团队"
+            team.typeValue = 0
+            team.isActiveTeam = false
+            team.account = account
+            insertedTeam = team
+            try context.save()
+            return TNVaultTeamSnapshot(account: account, team: team,
+                                       previousAccount: previousAccount, createdAccount: createdAccount)
+        } catch {
+            if let existingTeam { existingTeam.account = previousAccount }
+            if let insertedTeam { context.delete(insertedTeam) }
+            if createdAccount { context.delete(account) }
             throw error
         }
     }
@@ -494,7 +607,12 @@ final class TNBAccountVault: ObservableObject {
     /// 只解密入库，不立刻覆盖当前激活账号，用户可以选择何时切换。
     func importAccountBackup(_ data: Data, filePassword: String) async throws -> TNBAccountRecord {
         let imported = try ImportExport.decryptAccount(data, filePassword: filePassword)
-        captureCurrent()
+        _ = try CertificateManager.parse(imported.certificateData, password: imported.certificatePassword)
+        try captureCurrent()
+        let previousAccounts = accounts
+        let previousCurrentID = currentID
+        let previousState = try databaseActivationState()
+        var teamSnapshot: TNVaultTeamSnapshot?
 
         var record = record(forEmail: imported.email)
         if record == nil {
@@ -520,15 +638,23 @@ final class TNBAccountVault: ObservableObject {
         }
         accounts[index].source = "computer"
         accounts[index].updatedAt = Date()
-        if let tid = Self.teamID(from: imported.certificateData, password: imported.certificatePassword) {
-            let team = TNBTeamRecord(identifier: tid, name: "TreeNB 导入的团队", type: "电脑证书")
-            if !accounts[index].teams.contains(where: { $0.identifier == tid }) {
-                accounts[index].teams.append(team)
+        do {
+            if let tid = Self.teamID(from: imported.certificateData, password: imported.certificatePassword) {
+                let team = TNBTeamRecord(identifier: tid, name: "TreeNB 导入的团队", type: "电脑证书")
+                if !accounts[index].teams.contains(where: { $0.identifier == tid }) {
+                    accounts[index].teams.append(team)
+                }
+                teamSnapshot = try ensureTeamRecord(email: imported.email, teamID: tid)
             }
-            try ensureTeamRecord(email: imported.email, teamID: tid)
+            try commit(previousAccounts: previousAccounts, previousCurrentID: previousCurrentID)
+        } catch {
+            accounts = previousAccounts
+            currentID = previousCurrentID
+            objectWillChange.send()
+            try? restoreDatabaseActivation(previousState, teamSnapshot: teamSnapshot)
+            throw error
         }
-        persist()
-        debugLog("[TreeNB][Vault] imported computer account: \(imported.email)")
+        debugLog("[TreeNB][Vault] imported computer account")
         return accounts[index]
     }
 
@@ -568,28 +694,42 @@ final class TNBAccountVault: ObservableObject {
             throw TNVaultError.accountNotFound
         }
         _ = try CertificateManager.parse(p12, password: password)
+        let previousAccounts = accounts
+        let previousCurrentID = currentID
+        let previousState = try databaseActivationState()
+        var teamSnapshot: TNVaultTeamSnapshot?
         var record = accounts[index]
-        storeCertificate(p12, password: password, at: &record)
-        if let teamID = Self.teamID(from: p12, password: password) {
-            let team = TNBTeamRecord(identifier: teamID, name: "证书中的开发者团队", type: "证书识别")
-            if !record.teams.contains(where: { $0.identifier == teamID }) {
-                record.teams.append(team)
+        do {
+            storeCertificate(p12, password: password, at: &record)
+            if let teamID = Self.teamID(from: p12, password: password) {
+                let team = TNBTeamRecord(identifier: teamID, name: "证书中的开发者团队", type: "证书识别")
+                if !record.teams.contains(where: { $0.identifier == teamID }) {
+                    record.teams.append(team)
+                }
+                if record.activeTeamIdentifier == nil { record.activeTeamIdentifier = teamID }
+                teamSnapshot = try ensureTeamRecord(email: record.email, teamID: teamID)
             }
-            if record.activeTeamIdentifier == nil { record.activeTeamIdentifier = teamID }
-            try ensureTeamRecord(email: record.email, teamID: teamID)
+            record.updatedAt = Date()
+            accounts[index] = record
+            try commit(previousAccounts: previousAccounts, previousCurrentID: previousCurrentID)
+        } catch {
+            accounts = previousAccounts
+            currentID = previousCurrentID
+            objectWillChange.send()
+            try? restoreDatabaseActivation(previousState, teamSnapshot: teamSnapshot)
+            throw error
         }
-        record.updatedAt = Date()
-        accounts[index] = record
-        persist()
     }
 
     func remove(accountID: UUID) async throws {
         guard accounts.contains(where: { $0.id == accountID }) else { return }
         let wasActive = currentID == accountID
         let nextAccount = accounts.first { $0.id != accountID }
+        let previousAccounts = accounts
+        let previousCurrentID = currentID
         accounts.removeAll { $0.id == accountID }
         if wasActive { currentID = nextAccount?.id }
-        persist()
+        try commit(previousAccounts: previousAccounts, previousCurrentID: previousCurrentID)
         if wasActive {
             await AuthManager.shared.signOut(keepCertificate: true, keepAnisetteData: true)
             if let nextAccount { try await activate(accountID: nextAccount.id, teamIdentifier: nextAccount.activeTeamIdentifier) }
@@ -597,17 +737,19 @@ final class TNBAccountVault: ObservableObject {
     }
 
     /// 团队列表由调用方在成功登录后刷新（Developer Portal 返回的 teams）。
-    func updateTeams(email: String, teams: [TNBTeamRecord]) {
+    func updateTeams(email: String, teams: [TNBTeamRecord]) throws {
         guard let index = accounts.firstIndex(where: {
             $0.email.caseInsensitiveCompare(email) == .orderedSame
         }) else { return }
+        let previousAccounts = accounts
+        let previousCurrentID = currentID
         var merged = accounts[index].teams
         for team in teams where !merged.contains(where: { $0.identifier == team.identifier }) {
             merged.append(team)
         }
         accounts[index].teams = merged
         accounts[index].updatedAt = Date()
-        persist()
+        try commit(previousAccounts: previousAccounts, previousCurrentID: previousCurrentID)
     }
 }
 
@@ -619,6 +761,9 @@ enum TNVaultError: LocalizedError {
     case missingCredentials
     case invalidTeam
     case invalidBackup
+    case persistenceVerificationFailed
+    case databaseUnavailable
+    case activationRollbackFailed(Error)
 
     var errorDescription: String? {
         switch self {
@@ -627,6 +772,9 @@ enum TNVaultError: LocalizedError {
         case .missingCredentials: return "这个 Apple ID 还没有保存登录凭据。请先登录一次，之后切换无需重新登录。"
         case .invalidTeam: return "团队 ID 应为 10 位大写字母或数字。"
         case .invalidBackup: return "账号配置文件格式不对或密码错误。"
+        case .persistenceVerificationFailed: return "账号保存后校验失败，本次更改没有生效。请检查设备储存空间后重试。"
+        case .databaseUnavailable: return "本机账号数据库不可用，未更改已保存账号。"
+        case .activationRollbackFailed: return "切换失败且部分状态恢复失败。请保留现场，通过内置错误反馈联系开发者。"
         }
     }
 }
