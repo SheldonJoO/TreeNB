@@ -56,7 +56,7 @@ write_marker() {
 import json
 import sys
 from pathlib import Path
-Path(sys.argv[1]).write_text(json.dumps({
+Path(sys.argv[1], ".treenb-lock").write_text(json.dumps({
     "archiveSha256": sys.argv[2],
     "preparedTreeSHA256": sys.argv[3],
 }) + "\n")
@@ -65,6 +65,7 @@ PY
 
 validate_archive() {
   python3 - "$1" "$2" <<'PY'
+import posixpath
 import sys
 import tarfile
 import zipfile
@@ -77,8 +78,16 @@ if kind == "zip":
         if len(infos) > 100000 or sum(info.file_size for info in infos) > 1024 ** 3:
             raise SystemExit("ZIP archive exceeds extraction limits")
         for info in infos:
+            normalized = info.filename.replace("\\", "/")
+            if normalized.startswith("/") or ".." in normalized.split("/"):
+                raise SystemExit(f"Unsafe archive path: {info.filename}")
             if (info.external_attr >> 16) & 0o170000 == 0o120000:
-                raise SystemExit(f"Unsupported ZIP symlink: {info.filename}")
+                target = archive.read(info).decode("utf-8").strip().replace("\\", "/")
+                if not target or target.startswith("/"):
+                    raise SystemExit(f"Unsafe ZIP symlink target: {info.filename}")
+                resolved = posixpath.normpath(posixpath.join(posixpath.dirname(normalized), target))
+                if resolved == ".." or resolved.startswith("../"):
+                    raise SystemExit(f"ZIP symlink escapes extraction root: {info.filename}")
 else:
     with tarfile.open(path, "r:*") as archive:
         members = archive.getmembers()
