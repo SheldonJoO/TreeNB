@@ -43,6 +43,7 @@
       <a href="#paths">选择路径</a>
       <a href="help/pairing-file/index.html">使用帮助</a>
       <a href="help/errors/index.html">错误排查</a>
+      <a href="#sideinstaller">SideInstaller 新入口</a>
       <a href="https://github.com/SheldonJoO/TreeNB/releases/tag/v1.4.6">1.4.6 发行页</a>
     </nav>
   </header>
@@ -64,6 +65,40 @@
         <span class="tag">无需越狱</span>
         <span class="tag">中文优先</span>
       </div>
+    </section>
+
+    <section class="section" id="sideinstaller" aria-labelledby="sideinstaller-title">
+      <div class="section-head">
+        <div><p class="eyebrow">ADD / 2026-11-29 · SIDEINSTALLER</p><h2 id="sideinstaller-title">追加：用 SideInstaller 安装新候选包</h2></div>
+        <p>原有 1307、Open Minis 命令和配对文件说明全部保留在下方。这里新增 SideInstaller 2.2+ 的自定义 IPA 入口。</p>
+      </div>
+      <div class="status-strip" role="status"><span class="prompt">NEW&gt;</span><span id="sideinstaller-status">正在确认 SideInstaller 与系统版本的对应关系…</span></div>
+      <div class="grid two">
+        <article class="card">
+          <p class="kicker">STEP 1 / 先装工具</p>
+          <h3>从 SideInstaller 官方渠道安装</h3>
+          <p>SideInstaller 2.2+ 支持直接导入自定义 IPA。请只使用官方网页或官方仓库，不要安装来源不明的重签名副本。</p>
+          <div class="actions"><a class="btn secondary" href="https://sideinstaller.net/install.html" target="_blank" rel="noopener noreferrer">打开官方安装页</a><a class="btn secondary small" href="https://github.com/FrizzleM/SideInstaller" target="_blank" rel="noopener noreferrer">官方仓库</a></div>
+        </article>
+        <article class="card">
+          <p class="kicker">STEP 2 / 导入 TreeNB</p>
+          <h3>202611291023 候选包 · 非 stable</h3>
+          <p>这是本次新构建的 unsigned IPA，最低支持 iOS 15.0。它没有替换正式更新清单中的 1307，也没有被标记为稳定版。</p>
+          <div class="path-meta">v1.4.6 · 20,955,134 字节 · iOS 15.0+</div>
+          <div class="actions"><a class="btn" id="sideinstaller-install" href="https://sideinstaller.net/install.html">用 SideInstaller 安装</a><a class="btn secondary small" id="sideinstaller-web" href="https://sideinstaller.net/install.html" target="_blank" rel="noopener noreferrer">没有自动跳转？</a></div>
+          <p><a href="downloads/TreeNB-202611291023-unsigned.ipa" download>直接下载候选 IPA</a> · <a href="downloads/TreeNB-202611281307-unsigned.ipa" download>正式 1307 IPA</a></p>
+        </article>
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>你的系统</th><th>SideInstaller 路径</th><th>电脑是否必需</th></tr></thead>
+        <tbody>
+          <tr><td>iOS 27+</td><td>SideInstaller 可在设备端完成配对</td><td>工具准备好后不需要</td></tr>
+          <tr><td>iOS 26.4–26.7</td><td>需要一次远程配对文件</td><td>首次生成时需要</td></tr>
+          <tr><td>iOS 17.4–26.3，包括 iOS 18</td><td>需要一次本地配对文件</td><td>首次生成时需要</td></tr>
+          <tr><td>iOS 17.4 以下</td><td>SideInstaller 不支持</td><td>继续使用下方已有路径</td></tr>
+        </tbody>
+      </table></div>
+      <div class="notice"><strong>iOS 18+ 不等于全程免电脑。</strong>iOS 18 仍需要先用电脑生成一次配对文件；只有 iOS 27+ 在 SideInstaller 可用后才能全程在设备上完成。当前 202611291023 候选包<strong>尚未包含 App 内更新客户端</strong>，下一版补齐后再出新包。候选包 SHA256：<code>e4a07020723532c4cb79c60bc48612386587d8118796f10c36ba3a457402f4f6</code></div>
     </section>
 
     <section class="section" id="paths" aria-labelledby="paths-title">
