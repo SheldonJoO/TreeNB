@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="TreeNB TOS">
+  <defs>
+    <linearGradient id="branch" x1="120" y1="470" x2="650" y2="180" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#37f1d0"/>
+      <stop offset=".48" stop-color="#54d8ff"/>
+      <stop offset="1" stop-color="#a879ff"/>
+    </linearGradient>
+    <linearGradient id="trunk" x1="390" y1="420" x2="430" y2="930" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#63e9ff"/>
+      <stop offset=".5" stop-color="#43d9df"/>
+      <stop offset="1" stop-color="#8b7dff"/>
+    </linearGradient>
+    <linearGradient id="root" x1="360" y1="780" x2="620" y2="950" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#42e7df"/>
+      <stop offset="1" stop-color="#7d6cff"/>
+    </linearGradient>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="10" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="soft" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="1024" height="1024" fill="#020304"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)">
+    <path d="M112 454H650" stroke="url(#branch)" stroke-width="34"/>
+    <path d="M372 442C382 566 392 704 402 838C410 916 454 946 514 962" stroke="url(#trunk)" stroke-width="42"/>
+    <path d="M402 824C362 874 306 910 238 934M404 836C446 888 506 922 574 940M405 850C388 908 372 944 350 978M414 858C438 910 466 948 492 976" stroke="url(#root)" stroke-width="20"/>
+    <g stroke="url(#branch)" stroke-width="13">
+      <path d="M166 454V326H128M166 326H204V264"/>
+      <path d="M238 454V236H204M238 236H282V168"/>
+      <path d="M312 454V186H346V112"/>
+      <path d="M386 454V292H350M386 292H426V214"/>
+      <path d="M462 454V244H502V152"/>
+      <path d="M536 454V318H578V226"/>
+      <path d="M606 454V376H646V300"/>
+      <path d="M204 384H268V334M282 306H330V262M346 208H388V168M426 264H468V216M502 222H544V178M578 282H616V246"/>
+    </g>
+    <g fill="#071014" stroke="url(#branch)" stroke-width="10">
+      <rect x="102" y="292" width="52" height="68" rx="22"/>
+      <rect x="180" y="230" width="48" height="68" rx="21"/>
+      <rect x="258" y="134" width="48" height="68" rx="21"/>
+      <rect x="322" y="78" width="48" height="68" rx="21"/>
+      <rect x="326" y="264" width="48" height="56" rx="20"/>
+      <rect x="402" y="180" width="48" height="68" rx="21"/>
+      <rect x="478" y="118" width="48" height="68" rx="21"/>
+      <rect x="478" y="260" width="52" height="58" rx="22"/>
+      <rect x="554" y="192" width="48" height="68" rx="21"/>
+      <rect x="554" y="340" width="48" height="54" rx="20"/>
+      <rect x="622" y="266" width="48" height="60" rx="21"/>
+    </g>
+    <g fill="#8ff8ff" stroke="none" filter="url(#soft)">
+      <circle cx="128" cy="326" r="13"/><circle cx="204" cy="264" r="12"/>
+      <circle cx="204" cy="236" r="12"/><circle cx="282" cy="168" r="12"/>
+      <circle cx="346" cy="112" r="12"/><circle cx="350" cy="292" r="12"/>
+      <circle cx="426" cy="214" r="12"/><circle cx="502" cy="152" r="12"/>
+      <circle cx="578" cy="226" r="12"/><circle cx="646" cy="300" r="12"/>
+      <circle cx="112" cy="454" r="16"/><circle cx="650" cy="454" r="16"/>
+    </g>
+  </g>
+  <g filter="url(#glow)">
+    <circle cx="792" cy="646" r="118" fill="none" stroke="#b45cff" stroke-width="62"/>
+    <path d="M916 548H976C1002 548 1024 574 1024 604V700C1024 732 1000 756 968 756H916" fill="none" stroke="#f7f5ff" stroke-width="62" stroke-linecap="round"/>
+  </g>
+</svg>
