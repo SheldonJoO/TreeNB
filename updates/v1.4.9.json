@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "channel": "stable",
+  "bundleIdentifier": "com.openssai.app",
+  "displayName": "树应用",
+  "version": "1.4.9",
+  "systemVersion": "1.0.261130",
+  "build": "202611302216",
+  "minimumOSVersion": "15.0",
+  "releasedAt": "2026-11-30T23:28:30+08:00",
+  "mandatory": false,
+  "installMode": "resign_and_install",
+  "packageType": "unsigned_ipa",
+  "downloadUrl": "https://treenb.idoer.help/downloads/TreeNB-202611302216-unsigned.ipa",
+  "sha256": "86a6d8939bf31d2bda0b225a68cbe2503b806002ce41d3e1523a910dbb9fe292",
+  "size": 21119368,
+  "releaseUrl": "https://github.com/SheldonJoO/TreeNB/releases/tag/v1.4.9",
+  "notes": [
+    "树应用列表新增搜索、收藏、排序、宫格与详情页",
+    "卸载默认保留聊天和登录数据，彻底删除需二次确认",
+    "IPA 安装前检查结构、设备架构、最低系统与扩展",
+    "微信等应用新增无插件兼容模式与独立启动诊断",
+    "修复 guest 数据骨架路径，统计和彻底删除兼容历史数据目录"
+  ]
+}
