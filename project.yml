@@ -95,6 +95,9 @@ packages:
   CodeSignKit:
     url: https://github.com/mahee96/CodeSignKit
     branch: main
+  ZIPFoundation:
+    url: https://github.com/weichsel/ZIPFoundation.git
+    exactVersion: 0.9.20
   swift-crypto:
     url: https://github.com/apple/swift-crypto.git
     exactVersion: 4.3.1
@@ -123,6 +126,9 @@ targets:
         excludes:
           - '**/Info.plist'
           - '**/*.entitlements'
+          # 桥接实现只属于 LiveContainerShared；主 App 仅 import 其公开接口。
+          - 'TreeNB/LCEngineEntry.m'
+          - 'TreeNB/include/**'
           # openSSS 用目录隔离 iOS/tvOS 资源；tvOS 下的 storyboard/xib 与 iOS 版
           # 同名，全收会导致 "Multiple commands produce conflicting outputs"
           - '**/tvOS/**'
@@ -144,8 +150,8 @@ targets:
     info:
       path: config/TreeNB-Info.plist
       properties:
-        CFBundleShortVersionString: "1.0.261129" # TNB_VERSION_STAMP
-        CFBundleVersion: "202611292115" # TNB_VERSION_STAMP
+        CFBundleShortVersionString: "1.0.261130" # TNB_VERSION_STAMP
+        CFBundleVersion: "202611302113" # TNB_VERSION_STAMP
         CFBundleDisplayName: 树应用
         CFBundleIdentifier: com.openssai.app
         CFBundleURLTypes:
@@ -396,6 +402,8 @@ targets:
         product: Starscream
       - package: SemanticVersion
         product: SemanticVersion
+      - package: ZIPFoundation
+        product: ZIPFoundation
       # OpenSSL.xcframework 单独在 Dependencies/ 下，见 prepare_dependencies.sh
       - sdk: Security.framework
       - sdk: UIKit.framework
@@ -705,8 +713,8 @@ targets:
     info:
       path: config/AltWidget-Info.plist
       properties:
-        CFBundleShortVersionString: "1.0.261129" # TNB_VERSION_STAMP
-        CFBundleVersion: "202611292115" # TNB_VERSION_STAMP
+        CFBundleShortVersionString: "1.0.261130" # TNB_VERSION_STAMP
+        CFBundleVersion: "202611302113" # TNB_VERSION_STAMP
         CFBundleDisplayName: 树应用小组件
         CFBundleIdentifier: com.openssai.app.AltWidgetExtension
         NSExtension:

@@ -3,6 +3,7 @@ import Combine
 import CryptoKit
 import SideSign
 import UIKit
+import ZIPFoundation
 
 enum TNBAppUpdate {
     static let manifestURL = URL(string: "https://treenb.idoer.help/updates/latest.json")!
@@ -203,82 +204,93 @@ enum TNBAppUpdate {
 
     static func validatePackage(at url: URL, release: Release) async throws {
         try await Task.detached(priority: .userInitiated) {
-            let expectedEntryCount = try validateArchiveDirectory(at: url)
-            let reader = try Archive.Reader.open(at: url)
-            let entries = try reader.entries()
-            guard !entries.isEmpty, entries.count == expectedEntryCount else {
-                throw UpdateError.verification("安装包目录不完整")
-            }
-
-            var paths = Set<String>()
-            var apps = Set<String>()
-            var expandedSize: Int64 = 0
-            for entry in entries {
-                try Task.checkCancellation()
-                guard entry.uncompressedSize >= 0, entry.compressedSize >= 0,
-                      entry.compressedSize <= release.size,
-                      entry.localHeaderOffset + 30 <= UInt64(release.size),
-                      entry.uncompressedSize <= maximumExpandedSize,
-                      Self.isSafeEntry(entry) else {
-                    throw UpdateError.verification("安装包包含不安全路径或链接")
-                }
-                expandedSize += entry.uncompressedSize
-                guard expandedSize <= maximumExpandedSize else {
-                    throw UpdateError.verification("安装包解压后体积过大")
-                }
-                let path = Self.normalizedPath(entry.filename)
-                guard paths.insert(path).inserted else {
-                    throw UpdateError.verification("安装包包含重复路径")
-                }
-                let components = path.split(separator: "/").map(String.init)
-                if components.count >= 2, components[0] == "Payload", components[1].hasSuffix(".app") {
-                    apps.insert(components[1])
-                }
-            }
-            guard apps.count == 1, let appName = apps.first else {
-                throw UpdateError.verification("安装包必须恰好包含一个 Payload/*.app")
-            }
-
-            let prefix = "Payload/\(appName)"
-            guard let infoEntry = entries.first(where: { Self.normalizedPath($0.filename) == "\(prefix)/Info.plist" }),
-                  infoEntry.uncompressedSize <= 2_097_152 else {
-                throw UpdateError.verification("安装包缺少 Info.plist 或该文件过大")
-            }
-            try reader.goToFirstFile()
-            repeat {
-                if Self.normalizedPath(try reader.currentFilename()) == "\(prefix)/Info.plist" { break }
-            } while reader.goToNextFile()
-            let infoData = try reader.readCurrentFile()
-            guard infoData.count <= 2_097_152,
-                  let info = try PropertyListSerialization.propertyList(from: infoData, options: [], format: nil) as? [String: Any] else {
-                throw UpdateError.verification("Info.plist 无效")
-            }
-            guard info["CFBundleIdentifier"] as? String == Bundle.Info.appbundleIdentifier,
-                  info["CFBundleVersion"] as? String == release.build,
-                  info["CFBundleShortVersionString"] as? String == release.systemVersion,
-                  info["MinimumOSVersion"] as? String == release.minimumOSVersion,
-                  let executable = info["CFBundleExecutable"] as? String,
-                  !executable.isEmpty, !executable.contains("/"), !executable.contains("..") else {
-                throw UpdateError.verification("安装包标识、构建号、系统要求或可执行文件名不匹配")
-            }
-
-            let executablePath = "\(prefix)/\(executable)"
-            guard let executableEntry = entries.first(where: { Self.normalizedPath($0.filename) == executablePath && !$0.isDirectory }),
-                  executableEntry.uncompressedSize <= maximumExecutableSize else {
-                throw UpdateError.verification("安装包缺少主程序或主程序过大")
-            }
-            try reader.goToFirstFile()
-            repeat {
-                if Self.normalizedPath(try reader.currentFilename()) == executablePath { break }
-            } while reader.goToNextFile()
-            let executableData = try reader.readCurrentFile()
-            guard executableData.count >= 8 else { throw UpdateError.verification("主程序无效") }
-            let magic = executableData.prefix(4).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }
-            let cpu = executableData.dropFirst(4).prefix(4).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }
-            guard magic == 0xfeedfacf, cpu == 0x0100000c else {
-                throw UpdateError.verification("主程序不是 arm64 Mach-O")
-            }
+            try validatePackageSynchronously(at: url, release: release)
         }.value
+    }
+
+    private static func validatePackageSynchronously(at url: URL, release: Release) throws {
+        let expectedEntryCount = try validateArchiveDirectory(at: url)
+        let archive = try ZIPFoundation.Archive(url: url, accessMode: .read)
+        let entries = Array(archive)
+        guard !entries.isEmpty, entries.count == expectedEntryCount else {
+            throw UpdateError.verification("安装包目录不完整")
+        }
+        let package = try packageEntries(entries, maximumCompressedSize: release.size)
+        let prefix = "Payload/\(package.appName)"
+        let executable = try validatePackageInfo(archive, entriesByPath: package.entriesByPath, prefix: prefix, release: release)
+        guard let executableEntry = package.entriesByPath["\(prefix)/\(executable)"],
+              executableEntry.type == .file,
+              executableEntry.uncompressedSize <= UInt64(maximumExecutableSize) else {
+            throw UpdateError.verification("安装包缺少主程序或主程序过大")
+        }
+        let executableData = try readEntry(archive, executableEntry)
+        guard executableData.count >= 8 else { throw UpdateError.verification("主程序无效") }
+        let magic = executableData.prefix(4).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }
+        let cpu = executableData.dropFirst(4).prefix(4).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }
+        guard magic == 0xfeedfacf, cpu == 0x0100000c else {
+            throw UpdateError.verification("主程序不是 arm64 Mach-O")
+        }
+    }
+
+    private static func packageEntries(
+        _ entries: [Entry],
+        maximumCompressedSize: Int64
+    ) throws -> (appName: String, entriesByPath: [String: Entry]) {
+        var paths = Set<String>()
+        var entriesByPath = [String: Entry]()
+        var apps = Set<String>()
+        var expandedSize: UInt64 = 0
+        for entry in entries {
+            try Task.checkCancellation()
+            guard entry.compressedSize <= UInt64(maximumCompressedSize),
+                  entry.uncompressedSize <= UInt64(maximumExpandedSize),
+                  entry.uncompressedSize <= UInt64(maximumExpandedSize) - expandedSize,
+                  isSafeEntry(entry) else {
+                throw UpdateError.verification("安装包包含不安全路径、链接或异常大小")
+            }
+            expandedSize += entry.uncompressedSize
+            let path = normalizedPath(entry.path)
+            guard paths.insert(path).inserted else {
+                throw UpdateError.verification("安装包包含重复路径")
+            }
+            entriesByPath[path] = entry
+            let components = path.split(separator: "/").map(String.init)
+            if components.count >= 2, components[0] == "Payload", components[1].hasSuffix(".app") {
+                apps.insert(components[1])
+            }
+        }
+        guard apps.count == 1, let appName = apps.first else {
+            throw UpdateError.verification("安装包必须恰好包含一个 Payload/*.app")
+        }
+        return (appName, entriesByPath)
+    }
+
+    private static func validatePackageInfo(
+        _ archive: ZIPFoundation.Archive,
+        entriesByPath: [String: Entry],
+        prefix: String,
+        release: Release
+    ) throws -> String {
+        guard let infoEntry = entriesByPath["\(prefix)/Info.plist"],
+              infoEntry.type == .file,
+              infoEntry.uncompressedSize <= 2_097_152 else {
+            throw UpdateError.verification("安装包缺少 Info.plist 或该文件过大")
+        }
+        let infoData = try readEntry(archive, infoEntry)
+        guard infoData.count <= 2_097_152,
+              let info = try PropertyListSerialization.propertyList(from: infoData, options: [], format: nil) as? [String: Any] else {
+            throw UpdateError.verification("Info.plist 无效")
+        }
+        guard info["CFBundleIdentifier"] as? String == Bundle.Info.appbundleIdentifier,
+              info["CFBundleVersion"] as? String == release.build,
+              info["CFBundleShortVersionString"] as? String == release.systemVersion,
+              info["MinimumOSVersion"] as? String == release.minimumOSVersion,
+              let executable = info["CFBundleExecutable"] as? String,
+              !executable.isEmpty, !executable.contains("/"), !executable.contains("\\"),
+              executable != ".", executable != ".." else {
+            throw UpdateError.verification("安装包标识、构建号、系统要求或可执行文件名不匹配")
+        }
+        return executable
     }
 
     static func validateArchiveDirectory(at url: URL) throws -> Int {
@@ -336,12 +348,18 @@ enum TNBAppUpdate {
         URLSession(configuration: .ephemeral, delegate: SecureRedirectDelegate(), delegateQueue: nil)
     }
 
-    static func isSafeEntry(_ entry: Archive.Entry) -> Bool {
-        let name = entry.filename
-        guard !name.contains("\\"), !name.contains("\0"), !name.hasPrefix("/") else { return false }
-        let mode = (entry.externalAttributes >> 16) & 0o170000
-        guard mode == 0 || mode == 0o100000 || mode == 0o040000 else { return false }
-        guard entry.compressionMethod == 0 || entry.compressionMethod == 8 else { return false }
+    static func readEntry(_ archive: ZIPFoundation.Archive, _ entry: Entry) throws -> Data {
+        var data = Data()
+        _ = try archive.extract(entry) { chunk in
+            data.append(chunk)
+        }
+        return data
+    }
+
+    static func isSafeEntry(_ entry: Entry) -> Bool {
+        let name = entry.path
+        guard entry.type != .symlink,
+              !name.contains("\\"), !name.contains("\0"), !name.hasPrefix("/") else { return false }
         return !name.split(separator: "/").contains("..")
     }
 

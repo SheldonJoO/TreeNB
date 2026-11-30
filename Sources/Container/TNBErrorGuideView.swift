@@ -200,6 +200,24 @@ private enum TNBErrorGuideContent {
             note: "OU 是 X.509 ASN.1 字段；新版解析证书主题，不再在 DER 中搜索明文 OU=。"
         ),
         TNBErrorGuideEntry(
+            id: "wechat-getnetworkinfo-null-string",
+            title: "微信启动崩溃：getnetworkinfo 空引用",
+            signature: "EXC_BAD_ACCESS · KERN_INVALID_ADDRESS at 0x17\nmmevent::cgievent::getnetworkinfo\nlibc++ std::string::operator=",
+            keywords: "微信 wechat getnetworkinfo 0x17 std::string 空引用 启动崩溃 插件",
+            causes: [
+                "三份现有日志均固定崩溃在微信 getnetworkinfo 线程：x1=0，却按 std::string 源对象读取。",
+                "日志加载了多个微信插件，但崩溃栈没有指向 TreeNB 或某个插件；需要无插件冷启动对照，不能直接认定元凶。"
+            ],
+            steps: [
+                "在树应用列表长按微信，打开“兼容与诊断”。",
+                "开启“无插件兼容模式”，等待重新修补和签名完成。",
+                "返回树应用后重新点微信，连续冷启动 3 次。",
+                "若消失，再关闭该模式复现，之后逐组恢复插件二分定位。",
+                "若仍崩溃，保存系统 .ips，并导出 guest-launch.log 一起反馈。"
+            ],
+            note: "兼容模式会关闭插件和部分容器辅助 hook，只用于隔离验证；不会删除微信数据，也不代表已修复微信自身缺陷。"
+        ),
+        TNBErrorGuideEntry(
             id: "sigsegv",
             title: "主包闪退：SIGSEGV / EXC_BAD_ACCESS",
             signature: "EXC_BAD_ACCESS · SIGSEGV · KERN_INVALID_ADDRESS",

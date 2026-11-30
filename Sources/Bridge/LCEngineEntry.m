@@ -52,6 +52,8 @@ typedef int (*TNBLCMainFn)(int, char **);
 - (void)setRelativeBundlePath:(NSString *)path;
 - (BOOL)is32bit;
 - (BOOL)isJITNeeded;
+@property (nonatomic) BOOL dontInjectTweakLoader;
+@property (nonatomic) BOOL dontLoadTweakLoader;
 - (NSUInteger)defaultClassicMode;
 - (void)save;
 - (void)patchExecAndSignIfNeedWithCompletionHandler:(void (^)(bool success, NSString *errorInfo))completionHandler
@@ -214,6 +216,63 @@ static BOOL TNBIsSafeAppDirectoryName(NSString *name) {
            [name.pathExtension isEqualToString:@"app"];
 }
 
+static NSString *TNBStringValue(id value, NSString *fallback) {
+    return [value isKindOfClass:NSString.class] && [(NSString *)value length] ? value : fallback;
+}
+
+static NSString *TNBSafeDataUUID(id value) {
+    return [value isKindOfClass:NSString.class] ? [[NSUUID alloc] initWithUUIDString:value].UUIDString : nil;
+}
+
+static NSURL *TNBDataRootForBundleRoot(NSURL *root) {
+    return [[root URLByDeletingLastPathComponent]
+            URLByAppendingPathComponent:@"Data/Application" isDirectory:YES];
+}
+
+static NSURL *TNBLegacyDataRootForBundleRoot(NSURL *root) {
+    return [root URLByAppendingPathComponent:@"Data/Application" isDirectory:YES];
+}
+
+static int64_t TNBFileSizeAtURL(NSURL *url) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSDirectoryEnumerator *enumerator = [fm enumeratorAtURL:url
+                                    includingPropertiesForKeys:@[NSURLFileSizeKey, NSURLIsSymbolicLinkKey]
+                                                       options:0
+                                                 errorHandler:nil];
+    int64_t total = 0;
+    for (NSURL *item in enumerator) {
+        NSDictionary *values = [item resourceValuesForKeys:@[NSURLIsSymbolicLinkKey, NSURLFileSizeKey] error:nil];
+        if ([values[NSURLIsSymbolicLinkKey] boolValue]) { continue; }
+        NSNumber *size = values[NSURLFileSizeKey];
+        total += size.longLongValue;
+    }
+    return total;
+}
+
+static NSString *TNBGuestIconPath(NSURL *appURL, NSDictionary *info) {
+    NSMutableArray<NSString *> *candidates = [NSMutableArray array];
+    NSString *iconFile = TNBStringValue(info[@"CFBundleIconFile"], nil);
+    if (iconFile) { [candidates addObject:iconFile]; }
+    NSDictionary *primary = [info[@"CFBundleIcons"] isKindOfClass:NSDictionary.class] ?
+                            info[@"CFBundleIcons"][@"CFBundlePrimaryIcon"] : nil;
+    id iconFiles = [primary isKindOfClass:NSDictionary.class] ? primary[@"CFBundleIconFiles"] : nil;
+    if ([iconFiles isKindOfClass:NSArray.class]) {
+        for (id file in iconFiles) {
+            if ([file isKindOfClass:NSString.class]) { [candidates addObject:file]; }
+        }
+    } else if ([iconFiles isKindOfClass:NSString.class]) {
+        [candidates addObject:iconFiles];
+    }
+    [candidates addObjectsFromArray:@[@"AppIcon", @"Icon", @"app"]];
+    for (NSString *name in candidates) {
+        NSString *path = [appURL URLByAppendingPathComponent:name].path;
+        NSString *png = [path.pathExtension isEqualToString:@"png"] ? path : [path stringByAppendingString:@".png"];
+        if ([NSFileManager.defaultManager fileExistsAtPath:png]) { return png; }
+        if ([NSFileManager.defaultManager fileExistsAtPath:path]) { return path; }
+    }
+    return nil;
+}
+
 @interface LCEngineEntry ()
 @property (nonatomic, assign) TNBEngineStatus status;
 @property (nonatomic, strong) NSURL *bundleRoot;       // Documents/Applications
@@ -367,14 +426,51 @@ static BOOL TNBIsSafeAppDirectoryName(NSString *name) {
     }
 }
 
++ (NSDictionary *)guestCompatibilityInfoForBundleName:(NSString *)bundleName {
+    NSURL *appURL = [self guestAppURLForBundleName:bundleName];
+    if (!appURL) { return nil; }
+    NSDictionary *metadata = [NSDictionary dictionaryWithContentsOfFile:
+                              [appURL URLByAppendingPathComponent:@"LCAppInfo.plist"].path] ?: @{};
+    NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:
+                          [appURL URLByAppendingPathComponent:@"Info.plist"].path] ?: @{};
+    BOOL dontInject = [metadata[@"dontInjectTweakLoader"] boolValue];
+    BOOL dontLoad = [metadata[@"dontLoadTweakLoader"] boolValue];
+    NSString *guestVersion = [info[@"CFBundleShortVersionString"] isKindOfClass:NSString.class] ?
+                             info[@"CFBundleShortVersionString"] : @"?";
+    NSString *guestBuild = [info[@"CFBundleVersion"] isKindOfClass:NSString.class] ?
+                           info[@"CFBundleVersion"] : @"?";
+    NSString *bundleIdentifier = [info[@"CFBundleIdentifier"] isKindOfClass:NSString.class] ?
+                                 info[@"CFBundleIdentifier"] : @"?";
+    NSString *tweakFolder = [metadata[@"LCTweakFolder"] isKindOfClass:NSString.class] ?
+                            metadata[@"LCTweakFolder"] : @"";
+    return @{
+        @"pluginIsolation": @(dontInject && dontLoad),
+        @"loaderInjectionDisabled": @(dontInject),
+        @"loaderLoadDisabled": @(dontLoad),
+        @"guestVersion": guestVersion,
+        @"guestBuild": guestBuild,
+        @"bundleIdentifier": bundleIdentifier,
+        @"patchRevision": metadata[@"LCPatchRevision"] ?: @-1,
+        @"tweakFolder": tweakFolder,
+        @"sdkSpoof": @([metadata[@"spoofSDKVersion"] boolValue])
+    };
+}
+
 + (void)recordGuestLaunchHeader:(NSString *)bundleName container:(NSString *)container {
     NSDictionary *info = NSBundle.mainBundle.infoDictionary ?: @{};
     NSString *version = [NSString stringWithFormat:@"%@ (%@)", info[@"CFBundleShortVersionString"] ?: @"?",
                          info[@"CFBundleVersion"] ?: @"?"];
+    NSDictionary *guest = [self guestCompatibilityInfoForBundleName:bundleName] ?: @{};
+    NSString *pluginMode = [guest[@"pluginIsolation"] boolValue] ? @"isolated" :
+                           ([guest[@"loaderInjectionDisabled"] boolValue] ? @"loader-only" : @"enabled");
     [self recordGuestDiagnostic:@"launch.begin"
-                         detail:[NSString stringWithFormat:@"guest=%@ container=%@ host=%@ os=%@ team=%@",
+                         detail:[NSString stringWithFormat:
+                                 @"guest=%@ container=%@ host=%@ os=%@ guestVersion=%@ plugins=%@ patch=%@ sdkSpoof=%@ team=%@",
                                  bundleName ?: @"?", container ?: @"默认", version,
-                                 UIDevice.currentDevice.systemVersion, [LCSharedUtils teamIdentifier] ?: @"未知"]];
+                                 UIDevice.currentDevice.systemVersion,
+                                 guest[@"guestVersion"] ?: @"?", pluginMode,
+                                 guest[@"patchRevision"] ?: @"?", [guest[@"sdkSpoof"] boolValue] ? @"yes" : @"no",
+                                 [LCSharedUtils teamIdentifier] ?: @"未知"]];
 }
 
 #pragma mark - Guest 运行前置条件（TweakLoader symlink + 证书自动导入）
@@ -996,15 +1092,19 @@ static BOOL TNBIsSafeAppDirectoryName(NSString *name) {
         [appInfo setRelativeBundlePath:folderName];
         [appInfo save];
 
-        NSString *dataRoot = [self.bundleRoot URLByAppendingPathComponent:
-                              [NSString stringWithFormat:@"Data/Application/%@", dataUUID] isDirectory:YES].path;
-        if ([[NSFileManager defaultManager] fileExistsAtPath:dataRoot]) {
+        NSURL *dataRootURL = [TNBDataRootForBundleRoot(self.bundleRoot)
+                              URLByAppendingPathComponent:dataUUID isDirectory:YES];
+        NSURL *legacyDataRootURL = [TNBLegacyDataRootForBundleRoot(self.bundleRoot)
+                                    URLByAppendingPathComponent:dataUUID isDirectory:YES];
+        if ([[NSFileManager defaultManager] fileExistsAtPath:dataRootURL.path] ||
+            [[NSFileManager defaultManager] fileExistsAtPath:legacyDataRootURL.path]) {
             dataUUID = [NSUUID UUID].UUIDString;
             [appInfo setDataUUID:dataUUID];
             [appInfo save];
-            dataRoot = [self.bundleRoot URLByAppendingPathComponent:
-                        [NSString stringWithFormat:@"Data/Application/%@", dataUUID] isDirectory:YES].path;
+            dataRootURL = [TNBDataRootForBundleRoot(self.bundleRoot)
+                           URLByAppendingPathComponent:dataUUID isDirectory:YES];
         }
+        NSString *dataRoot = dataRootURL.path;
         createdDataPath = dataRoot;
         for (NSString *sub in @[@"", @"Library/Caches", @"Library/Cookies", @"Documents", @"SystemData", @"tmp"]) {
             NSString *p = sub.length ? [dataRoot stringByAppendingPathComponent:sub] : dataRoot;
@@ -1066,9 +1166,161 @@ static BOOL TNBIsSafeAppDirectoryName(NSString *name) {
     return result.array;
 }
 
+- (NSDictionary *)guestMetadataAtURL:(NSURL *)appURL isShared:(BOOL)isShared {
+    NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:
+                          [appURL URLByAppendingPathComponent:@"Info.plist"].path];
+    if (!info) { return nil; }
+    NSDictionary *metadata = [NSDictionary dictionaryWithContentsOfFile:
+                              [appURL URLByAppendingPathComponent:@"LCAppInfo.plist"].path] ?: @{};
+    NSMutableSet<NSString *> *dataUUIDs = [NSMutableSet set];
+    NSString *defaultUUID = TNBSafeDataUUID(metadata[@"LCDataUUID"]);
+    if (defaultUUID) { [dataUUIDs addObject:defaultUUID]; }
+    NSArray<NSDictionary *> *containers = [metadata[@"LCContainers"] isKindOfClass:NSArray.class] ?
+                                          metadata[@"LCContainers"] : @[];
+    for (NSDictionary *container in containers) {
+        if (![container isKindOfClass:NSDictionary.class]) { continue; }
+        NSString *uuid = TNBSafeDataUUID(container[@"folderName"]);
+        if (uuid) { [dataUUIDs addObject:uuid]; }
+    }
+
+    NSMutableSet<NSURL *> *dataURLs = [NSMutableSet set];
+    for (id root in @[self.bundleRoot ?: [NSNull null], self.groupBundleRoot ?: [NSNull null]]) {
+        if (![root isKindOfClass:NSURL.class]) { continue; }
+        NSArray<NSURL *> *dataRoots = @[TNBDataRootForBundleRoot(root),
+                                       TNBLegacyDataRootForBundleRoot(root)];
+        for (NSURL *dataRoot in dataRoots) {
+            for (NSString *uuid in dataUUIDs) {
+                NSURL *dataURL = [dataRoot URLByAppendingPathComponent:uuid isDirectory:YES];
+                if ([NSFileManager.defaultManager fileExistsAtPath:dataURL.path]) { [dataURLs addObject:dataURL]; }
+            }
+        }
+    }
+    int64_t dataSize = 0;
+    for (NSURL *dataURL in dataURLs) { dataSize += TNBFileSizeAtURL(dataURL); }
+
+    NSDate *installedAt = nil;
+    NSDate *modifiedAt = nil;
+    [appURL getResourceValue:&installedAt forKey:NSURLAddedToDirectoryDateKey error:nil];
+    [appURL getResourceValue:&modifiedAt forKey:NSURLContentModificationDateKey error:nil];
+    NSString *bundleName = appURL.lastPathComponent;
+    NSString *displayName = TNBStringValue(info[@"CFBundleDisplayName"],
+                           TNBStringValue(info[@"CFBundleName"], bundleName.stringByDeletingPathExtension));
+    NSString *iconPath = TNBGuestIconPath(appURL, info);
+    NSNumber *revision = [metadata[@"LCPatchRevision"] isKindOfClass:NSNumber.class] ?
+                         metadata[@"LCPatchRevision"] : @-1;
+    return @{
+        @"bundleName": bundleName,
+        @"bundleIdentifier": TNBStringValue(info[@"CFBundleIdentifier"], @"未知"),
+        @"displayName": displayName,
+        @"version": TNBStringValue(info[@"CFBundleShortVersionString"], @"未知"),
+        @"build": TNBStringValue(info[@"CFBundleVersion"], @"未知"),
+        @"installedAt": installedAt ?: [NSNull null],
+        @"modifiedAt": modifiedAt ?: [NSNull null],
+        @"appSize": @(TNBFileSizeAtURL(appURL)),
+        @"dataSize": @(dataSize),
+        @"containerCount": @(dataUUIDs.count),
+        @"iconPath": iconPath ?: [NSNull null],
+        @"isJITNeeded": @([metadata[@"isJITNeeded"] boolValue]),
+        @"isShared": @(isShared),
+        @"pluginIsolation": @([metadata[@"dontInjectTweakLoader"] boolValue] &&
+                              [metadata[@"dontLoadTweakLoader"] boolValue]),
+        @"patchRevision": revision,
+        @"source": TNBStringValue(metadata[@"source"], @"手动导入")
+    };
+}
+
+- (NSArray<NSDictionary *> *)installedGuestApps {
+    NSMutableArray<NSDictionary *> *result = [NSMutableArray array];
+    NSMutableSet<NSString *> *seen = [NSMutableSet set];
+    for (NSURL *appURL in [self installedGuestAppURLs]) {
+        if (![seen containsObject:appURL.lastPathComponent]) {
+            NSDictionary *metadata = [self guestMetadataAtURL:appURL
+                                                    isShared:self.groupBundleRoot &&
+                                                     [appURL.path hasPrefix:self.groupBundleRoot.path]];
+            if (metadata) { [result addObject:metadata]; }
+        }
+        [seen addObject:appURL.lastPathComponent];
+    }
+    return result;
+}
+
+- (void)configureGuestPluginIsolation:(BOOL)enabled
+                           bundleName:(NSString *)bundleName
+                           completion:(void (^)(BOOL success, NSError *_Nullable error))completion {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        void (^finish)(BOOL, NSError *) = ^(BOOL success, NSError *error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (completion) { completion(success, error); }
+            });
+        };
+        if (!TNBIsSafeAppDirectoryName(bundleName)) {
+            finish(NO, [NSError errorWithDomain:TNBEngineErrorDomain code:21
+                                       userInfo:@{NSLocalizedDescriptionKey: @"无效的应用目录名"}]);
+            return;
+        }
+        NSURL *appPath = [LCEngineEntry guestAppURLForBundleName:bundleName];
+        if (!appPath) {
+            finish(NO, [NSError errorWithDomain:TNBEngineErrorDomain code:4
+                                       userInfo:@{NSLocalizedDescriptionKey: @"应用不存在"}]);
+            return;
+        }
+        Class infoClass = NSClassFromString(@"LCAppInfo");
+        id<TNBLCAppInfoBridge> appInfo = infoClass ?
+            [(id<TNBLCAppInfoBridge>)[infoClass alloc] initWithBundlePath:appPath.path] : nil;
+        if (!appInfo) {
+            finish(NO, [NSError errorWithDomain:TNBEngineErrorDomain code:21
+                                       userInfo:@{NSLocalizedDescriptionKey: @"应用元数据缺失或已损坏"}]);
+            return;
+        }
+        BOOL wasIsolated = appInfo.dontInjectTweakLoader && appInfo.dontLoadTweakLoader;
+        NSDictionary *metadata = [NSDictionary dictionaryWithContentsOfFile:
+                                  [appPath URLByAppendingPathComponent:@"LCAppInfo.plist"].path] ?: @{};
+        id patchRevision = metadata[@"LCPatchRevision"];
+        BOOL patchPending = !patchRevision || [patchRevision intValue] < 0;
+        if (wasIsolated == enabled && !patchPending) {
+            finish(YES, nil);
+            return;
+        }
+
+        [LCEngineEntry recordGuestDiagnostic:@"compatibility.plugins.begin"
+                                      detail:[NSString stringWithFormat:@"guest=%@ enabled=%@",
+                                              bundleName, enabled ? @"yes" : @"no"]];
+        appInfo.dontLoadTweakLoader = enabled;
+        appInfo.dontInjectTweakLoader = enabled;
+
+        dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
+        __block BOOL patched = NO;
+        __block NSString *patchError = nil;
+        [appInfo patchExecAndSignIfNeedWithCompletionHandler:^(bool success, NSString *errorInfo) {
+            patched = success;
+            patchError = errorInfo;
+            dispatch_semaphore_signal(semaphore);
+        } progressHandler:^(NSProgress *progress) {
+        } forceSign:NO];
+        if (dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, 180 * NSEC_PER_SEC)) != 0) {
+            patchError = @"重新修补或签名超时，请重试；不要在此期间启动应用。";
+        }
+        if (!patched) {
+            [LCEngineEntry recordGuestDiagnostic:@"compatibility.plugins.failed"
+                                          detail:[NSString stringWithFormat:@"guest=%@ enabled=%@ error=%@",
+                                                  bundleName, enabled ? @"yes" : @"no", patchError ?: @"unknown"]];
+            finish(NO, [NSError errorWithDomain:TNBEngineErrorDomain code:8
+                                       userInfo:@{NSLocalizedDescriptionKey:
+                                           patchError ?: @"无法更新插件兼容模式"}]);
+            return;
+        }
+        [LCEngineEntry recordGuestDiagnostic:@"compatibility.plugins.success"
+                                      detail:[NSString stringWithFormat:@"guest=%@ enabled=%@",
+                                              bundleName, enabled ? @"yes" : @"no"]];
+        finish(YES, nil);
+    });
+}
+
 #pragma mark - Uninstall
 
-- (BOOL)uninstallGuest:(NSString *)bundleName error:(NSError **)error {
+- (BOOL)uninstallGuest:(NSString *)bundleName
+           preserveData:(BOOL)preserveData
+                  error:(NSError **)error {
     if (!TNBIsSafeAppDirectoryName(bundleName)) {
         if (error) {
             *error = [NSError errorWithDomain:TNBEngineErrorDomain code:21
@@ -1091,9 +1343,15 @@ static BOOL TNBIsSafeAppDirectoryName(NSString *name) {
         NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:
                               [appPath URLByAppendingPathComponent:@"LCAppInfo.plist"].path];
         id uuid = info[@"LCDataUUID"];
-        NSString *validUUID = [uuid isKindOfClass:[NSString class]] ?
-            [[NSUUID alloc] initWithUUIDString:uuid].UUIDString : nil;
+        NSString *validUUID = TNBSafeDataUUID(uuid);
         if (validUUID) { [dataUUIDs addObject:validUUID]; }
+        NSArray *containers = [info[@"LCContainers"] isKindOfClass:NSArray.class] ?
+                              info[@"LCContainers"] : @[];
+        for (NSDictionary *container in containers) {
+            if (![container isKindOfClass:NSDictionary.class]) { continue; }
+            NSString *containerUUID = TNBSafeDataUUID(container[@"folderName"]);
+            if (containerUUID) { [dataUUIDs addObject:containerUUID]; }
+        }
     }
 
     NSInteger removed = 0;
@@ -1131,29 +1389,32 @@ static BOOL TNBIsSafeAppDirectoryName(NSString *name) {
 
     NSMutableArray<NSURL *> *trashData = [NSMutableArray array];
     NSMutableArray<NSURL *> *existingData = [NSMutableArray array];
-    if (!operationError) {
+    if (!operationError && !preserveData) {
         NSArray<NSURL *> *appRoots = @[self.bundleRoot ?: [NSNull null],
                                        self.groupBundleRoot ?: [NSNull null]];
         for (id root in appRoots) {
             if (![root isKindOfClass:[NSURL class]]) { continue; }
-            NSURL *dataRoot = [[(NSURL *)root URLByDeletingLastPathComponent]
-                               URLByAppendingPathComponent:@"Data/Application" isDirectory:YES];
-            for (NSString *uuid in dataUUIDs) {
-                NSURL *dataDir = [dataRoot URLByAppendingPathComponent:uuid isDirectory:YES];
-                if (![fm fileExistsAtPath:dataDir.path]) { continue; }
-                NSURL *trash = [dataDir URLByDeletingLastPathComponent];
-                trash = [trash URLByAppendingPathComponent:
-                         [NSString stringWithFormat:@".tnb-trash-%@", NSUUID.UUID.UUIDString] isDirectory:YES];
-                NSError *moveError = nil;
-                if (![fm moveItemAtURL:dataDir toURL:trash error:&moveError]) {
-                    operationError = [NSError errorWithDomain:TNBEngineErrorDomain code:20
-                        userInfo:@{NSLocalizedDescriptionKey:@"暂存应用数据失败，正在恢复应用",
-                                   NSLocalizedFailureReasonErrorKey:moveError.localizedDescription ?: @"未知错误",
-                                   NSUnderlyingErrorKey:moveError ?: [NSNull null]}];
-                    break;
+            NSArray<NSURL *> *dataRoots = @[TNBDataRootForBundleRoot(root),
+                                           TNBLegacyDataRootForBundleRoot(root)];
+            for (NSURL *dataRoot in dataRoots) {
+                for (NSString *uuid in dataUUIDs) {
+                    NSURL *dataDir = [dataRoot URLByAppendingPathComponent:uuid isDirectory:YES];
+                    if (![fm fileExistsAtPath:dataDir.path]) { continue; }
+                    NSURL *trash = [dataDir URLByDeletingLastPathComponent];
+                    trash = [trash URLByAppendingPathComponent:
+                             [NSString stringWithFormat:@".tnb-trash-%@", NSUUID.UUID.UUIDString] isDirectory:YES];
+                    NSError *moveError = nil;
+                    if (![fm moveItemAtURL:dataDir toURL:trash error:&moveError]) {
+                        operationError = [NSError errorWithDomain:TNBEngineErrorDomain code:20
+                            userInfo:@{NSLocalizedDescriptionKey:@"暂存应用数据失败，正在恢复应用",
+                                       NSLocalizedFailureReasonErrorKey:moveError.localizedDescription ?: @"未知错误",
+                                       NSUnderlyingErrorKey:moveError ?: [NSNull null]}];
+                        break;
+                    }
+                    [trashData addObject:trash];
+                    [existingData addObject:dataDir];
                 }
-                [trashData addObject:trash];
-                [existingData addObject:dataDir];
+                if (operationError) { break; }
             }
             if (operationError) { break; }
         }
@@ -1193,6 +1454,27 @@ static BOOL TNBIsSafeAppDirectoryName(NSString *name) {
             [cleanupFailures addObject:cleanupError.localizedDescription ?: trash.lastPathComponent];
         }
     }
+    // 即使暂存目录清理失败，应用也已移出列表，不能继续保留启动选择。
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    if ([bundleName isEqualToString:[defaults stringForKey:@"selected"]]) {
+        [defaults removeObjectForKey:@"selected"];
+        [defaults removeObjectForKey:@"selectedContainer"];
+    }
+    NSMutableArray<NSUserDefaults *> *selectionStores = [NSMutableArray arrayWithObject:defaults];
+    NSUserDefaults *groupDefaults = [[NSUserDefaults alloc] initWithSuiteName:@"group.openssai.app"];
+    if (groupDefaults) { [selectionStores addObject:groupDefaults]; }
+    for (NSUserDefaults *store in selectionStores) {
+        if ([bundleName isEqualToString:[store stringForKey:@"selected"]]) {
+            [store removeObjectForKey:@"selected"];
+            [store removeObjectForKey:@"selectedContainer"];
+        }
+        NSArray<NSString *> *selection = [store stringArrayForKey:@"TNBWidgetSelectedApps"] ?: @[];
+        NSMutableArray<NSString *> *remaining = [NSMutableArray array];
+        for (NSString *name in selection) {
+            if (![name isEqualToString:bundleName]) { [remaining addObject:name]; }
+        }
+        [store setObject:remaining forKey:@"TNBWidgetSelectedApps"];
+    }
     if (cleanupFailures.count) {
         if (error) {
             *error = [NSError errorWithDomain:TNBEngineErrorDomain code:20
@@ -1202,14 +1484,8 @@ static BOOL TNBIsSafeAppDirectoryName(NSString *name) {
         return NO;
     }
 
-    // 如果该 guest 正是上次启动选择，清掉，避免冷启动误进已删应用。
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    if ([bundleName isEqualToString:[defaults stringForKey:@"selected"]]) {
-        [defaults removeObjectForKey:@"selected"];
-        [defaults removeObjectForKey:@"selectedContainer"];
-    }
-
-    NSLog(@"[TreeNB] 已卸载 guest: %@ (%ld 处目录)", bundleName, (long)removed);
+    NSLog(@"[TreeNB] 已卸载 guest: %@ (%ld 处目录，%@数据)", bundleName, (long)removed,
+          preserveData ? @"保留" : @"删除");
     return YES;
 }
 

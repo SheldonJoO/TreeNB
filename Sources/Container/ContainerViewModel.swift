@@ -14,11 +14,14 @@ enum ContainerLayoutMode: String {
 
 @MainActor
 final class ContainerViewModel: ObservableObject {
-    @Published var guestApps: [String] = []
+    @Published var guestApps: [GuestApp] = []
     @Published var isBootstrapping = true
     @Published var installProgress: String? = nil
     @Published var lastError: String? = nil
-    /// 容器应用展示方式（宫格/列表），持久化到 UserDefaults。
+    @Published var searchText = ""
+    @Published var sortOrder: GuestApp.SortOrder = .name
+    @Published var showFavoritesOnly = false
+    @Published private(set) var uninstallingBundleNames: Set<String> = []
     @Published var layoutMode: ContainerLayoutMode = {
         let raw = UserDefaults.standard.string(forKey: "TNBContainerLayoutMode")
         return ContainerLayoutMode(rawValue: raw ?? "") ?? .list
@@ -26,14 +29,40 @@ final class ContainerViewModel: ObservableObject {
 
     private let engine = LCEngineEntry.shared()
 
+    var visibleGuestApps: [GuestApp] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let filtered = guestApps.filter { app in
+            (query.isEmpty || app.displayName.lowercased().contains(query) ||
+             app.bundleIdentifier.lowercased().contains(query) ||
+             app.bundleName.lowercased().contains(query)) &&
+            (!showFavoritesOnly || app.isFavorite)
+        }
+        return filtered.sorted { lhs, rhs in
+            switch sortOrder {
+            case .name:
+                return lhs.displayName.localizedStandardCompare(rhs.displayName) == .orderedAscending
+            case .recent:
+                return (lhs.lastLaunchDate ?? .distantPast) > (rhs.lastLaunchDate ?? .distantPast)
+            case .installed:
+                return (lhs.installedAt ?? .distantPast) > (rhs.installedAt ?? .distantPast)
+            case .size:
+                return lhs.totalSize > rhs.totalSize
+            }
+        }
+    }
+
     func toggleLayout() {
         layoutMode = (layoutMode == .list) ? .grid : .list
         UserDefaults.standard.set(layoutMode.rawValue, forKey: "TNBContainerLayoutMode")
     }
 
+    func toggleFavorite(_ app: GuestApp) {
+        GuestAppPreferences.toggleFavorite(app.bundleName)
+        objectWillChange.send()
+    }
+
     /// 引擎初始化（幂等）
     func bootstrap() async {
-        // ObjC 尾参 NSError** → Swift throws；不要再传 error: 实参。
         var err: NSError?
         var ok = false
         do {
@@ -45,8 +74,6 @@ final class ContainerViewModel: ObservableObject {
         }
         isBootstrapping = false
         if !ok { lastError = err?.localizedDescription ?? "引擎初始化失败" }
-        // 冷启动接管 guest 失败时，ObjC 侧把上游错误写进 TNBLastGuestLaunchError。
-        // 在这里取出展示并清除，避免"闪一下回主界面却没有任何提示"。
         if let guestErr = UserDefaults.standard.string(forKey: "TNBLastGuestLaunchError"),
            !guestErr.isEmpty {
             lastError = "应用启动失败：\(guestErr)"
@@ -55,10 +82,15 @@ final class ContainerViewModel: ObservableObject {
         await refresh()
     }
 
-    /// 刷新已安装 guest 列表
+    /// 刷新已安装 guest 列表。文件大小扫描放到后台，避免列表卡顿。
     func refresh() async {
-        guestApps = engine.installedGuestBundleNames().sorted()
-        // 同步刷新小组件快照（容器应用变动后小组件列表跟着更新）
+        let engine = self.engine
+        let snapshots = await withCheckedContinuation { (continuation: CheckedContinuation<[[String: Any]], Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(returning: engine.installedGuestApps())
+            }
+        }
+        guestApps = snapshots.compactMap(GuestApp.init(metadata:))
         _ = TNBWidgetSnapshotWriter.refresh()
     }
 
@@ -66,7 +98,6 @@ final class ContainerViewModel: ObservableObject {
     func install(ipaURL: URL) async {
         lastError = nil
         installProgress = "准备安装…"
-        // security-scoped resource（UIDocumentPicker asCopy 通常已拷贝，但保险起见）
         let accessed = ipaURL.startAccessingSecurityScopedResource()
         defer { if accessed { ipaURL.stopAccessingSecurityScopedResource() } }
 
@@ -90,24 +121,24 @@ final class ContainerViewModel: ObservableObject {
         }
     }
 
-    /// 卸载 guest：从磁盘真删（.app + 容器数据），再刷新列表与小组件快照。
-    func uninstall(bundle: String, refreshList: Bool = true) async {
-        // ObjC 尾参 NSError** → Swift throws；不传 error: 实参。
+    /// 卸载 guest。默认仅删除应用，保留聊天记录、登录态等数据。
+    @discardableResult
+    func uninstall(bundle: String, preserveData: Bool = true, refreshList: Bool = true) async -> Bool {
+        uninstallingBundleNames.insert(bundle)
+        defer { uninstallingBundleNames.remove(bundle) }
         var err: NSError?
-        var ok = false
         do {
-            // NSError** → Swift throws 后 BOOL 返回值被丢弃（成功=不抛异常），
-            // 不能写 ok = try ...（会报 cannot assign () to Bool）。
-            try engine.uninstallGuest(bundle)
-            ok = true
+            try engine.uninstallGuest(bundle, preserveData: preserveData)
         } catch {
             err = error as NSError
-            LCEngineEntry.recordGuestError(error, stage: "container.uninstall")
+            LCEngineEntry.recordGuestError(error, stage: preserveData ?
+                                           "container.uninstall.preserve_data" : "container.uninstall.all")
         }
-        if !ok {
-            lastError = err?.localizedDescription ?? "删除失败"
+        if let err {
+            lastError = err.localizedDescription
         }
         if refreshList { await refresh() }
+        return err == nil
     }
 
     /// 启动 guest（进程主线权交给 guest；返回时宿主已恢复）
@@ -127,7 +158,8 @@ final class ContainerViewModel: ObservableObject {
         if !ok {
             lastError = err?.localizedDescription ?? "启动失败"
         } else {
-            // guest 退出后 LC 侧会发 TNBGuestDidExitNotification，refresh 会触发
+            GuestAppPreferences.recordLaunch(bundle)
+            objectWillChange.send()
         }
     }
 }

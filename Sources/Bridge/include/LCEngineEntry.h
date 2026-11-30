@@ -104,12 +104,29 @@ typedef void (^TNBInstallCompletion)(BOOL success, NSString *_Nullable appBundle
 /// 列出已安装的 guest（返回 .app 目录名数组）
 - (NSArray<NSString *> *)installedGuestBundleNames;
 
-/// 卸载一个已安装的 guest：删除 .app 目录 + 它的容器数据目录 + 小组件筛选记录。
+/// 一次性读取 guest 展示元数据与占用；调用方应放到后台队列。
+- (NSArray<NSDictionary<NSString *, id> *> *)installedGuestApps;
+
+/// 读取 guest 的兼容性诊断信息；不包含账号、证书、密码或配对数据。
++ (nullable NSDictionary<NSString *, id> *)guestCompatibilityInfoForBundleName:(NSString *)bundleName;
+
+/// 切换单个 guest 的无插件兼容模式，并立即重新修补/签名。
+/// 开启后同时设置 dontInjectTweakLoader 与 dontLoadTweakLoader；关闭后恢复插件加载。
+- (void)configureGuestPluginIsolation:(BOOL)enabled
+                           bundleName:(NSString *)bundleName
+                           completion:(void (^)(BOOL success, NSError *_Nullable error))completion;
+
+/// 卸载一个已安装的 guest。
+/// preserveData=YES 时仅删除 .app；NO 时同时删除已知内部数据容器。
+/// 两种模式都会清理宿主和小组件中的启动选择。
 /// 必须从磁盘真删，否则 installedGuestBundleNames 下次扫描会把它捞回来（"删了又出现"）。
 /// @param bundleName  .app 目录名
+/// @param preserveData  是否保留 guest 数据
 /// @param error  失败原因
 /// @return YES 表示删除完成
-- (BOOL)uninstallGuest:(NSString *)bundleName error:(NSError **)error;
+- (BOOL)uninstallGuest:(NSString *)bundleName
+           preserveData:(BOOL)preserveData
+                  error:(NSError **)error;
 
 /// 本地签名一个已 patch 的 guest（ZSign + 证书来自 Keychain）
 - (BOOL)signGuestAtPath:(NSString *)appPath error:(NSError **)error;

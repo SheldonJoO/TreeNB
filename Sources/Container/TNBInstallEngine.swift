@@ -100,6 +100,23 @@ final class TNBInstallEngine {
             return fail(.ipaNotFound, onEvent: onEvent)
         }
 
+        onEvent(.init(stage: .checking, message: "正在预检 IPA 结构、架构和系统要求…"))
+        let report: TNBIPAPreflight.Report
+        do {
+            report = try await TNBIPAPreflight.inspect(at: ipaURL)
+        } catch {
+            return fail(.invalidPackage(error.localizedDescription), onEvent: onEvent)
+        }
+
+        var preflightMessage = "预检通过：\(report.displayName) \(report.version)（\(report.build)）"
+        if let installed = installedVersion(for: report.bundleIdentifier) {
+            preflightMessage += "，将覆盖已安装的 \(installed.version)（\(installed.build)）"
+        }
+        if let warning = report.warnings.first {
+            preflightMessage += "。\(warning)"
+        }
+        onEvent(.init(stage: .checking, message: preflightMessage))
+
         let missing = missingPrerequisites()
         guard missing.isEmpty else {
             onEvent(.init(stage: .failed, message: "缺少前置条件：\(missing.joined(separator: "、"))"))
@@ -160,6 +177,16 @@ final class TNBInstallEngine {
         }
     }
 
+    private func installedVersion(for bundleIdentifier: String) -> (version: String, build: String)? {
+        let context = DatabaseManager.shared.viewContext
+        return context.performAndWait {
+            guard let app = InstalledApp.all(in: context).first(where: {
+                $0.bundleIdentifier == bundleIdentifier || $0.resignedBundleIdentifier == bundleIdentifier
+            }) else { return nil }
+            return (app.version, app.buildVersion)
+        }
+    }
+
     private func validateSelfUpdateIdentity() async throws {
         let profileData = try Data(contentsOf: Bundle.main.provisioningProfileURL)
         let profile = try ProvisioningProfile(data: profileData)
@@ -184,6 +211,7 @@ final class TNBInstallEngine {
 
 enum TNBInstallError: LocalizedError, Sendable {
     case ipaNotFound
+    case invalidPackage(String)
     case missingPairing
     case prerequisites([String])
     case deviceConnect(String)
@@ -193,6 +221,7 @@ enum TNBInstallError: LocalizedError, Sendable {
     var errorDescription: String? {
         switch self {
         case .ipaNotFound: return "找不到 IPA 文件。"
+        case .invalidPackage(let message): return message
         case .missingPairing: return "缺少设备配对文件。"
         case .prerequisites(let items): return "缺少前置条件：\(items.joined(separator: "、"))"
         case .deviceConnect(let m): return "设备连接失败：\(m)"
