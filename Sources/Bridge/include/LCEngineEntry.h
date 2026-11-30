@@ -54,6 +54,18 @@ typedef void (^TNBInstallCompletion)(BOOL success, NSString *_Nullable appBundle
 /// 首次启动自动导入 App bundle 内置的 JIT-less p12 证书（若用户尚未手动导入）。
 + (void)autoImportBundledCertificateIfNeeded;
 
+/// 侧载与 guest 使用独立文件和轮换状态。内容不含密码、p12、私钥或 Token。
++ (void)recordGuestDiagnostic:(NSString *)event detail:(nullable NSString *)detail;
++ (void)recordGuestError:(NSError *)error stage:(NSString *)stage;
++ (void)recordSideloadDiagnostic:(NSString *)event detail:(nullable NSString *)detail;
++ (void)recordSideloadError:(NSError *)error stage:(NSString *)stage;
++ (NSURL *)guestLogFileURL;
++ (NSURL *)sideloadLogFileURL;
++ (NSString *)guestLogText;
++ (NSString *)sideloadLogText;
++ (void)clearGuestLog;
++ (void)clearSideloadLog;
+
 /// 自动导入证书后，用该证书把已装 guest 重签一次（异步，不阻塞 UI）。
 - (void)autoResignGuestsIfNeeded;
 
@@ -92,12 +104,29 @@ typedef void (^TNBInstallCompletion)(BOOL success, NSString *_Nullable appBundle
 /// 列出已安装的 guest（返回 .app 目录名数组）
 - (NSArray<NSString *> *)installedGuestBundleNames;
 
-/// 卸载一个已安装的 guest：删除 .app 目录 + 它的容器数据目录 + 小组件筛选记录。
+/// 一次性读取 guest 展示元数据与占用；调用方应放到后台队列。
+- (NSArray<NSDictionary<NSString *, id> *> *)installedGuestApps;
+
+/// 读取 guest 的兼容性诊断信息；不包含账号、证书、密码或配对数据。
++ (nullable NSDictionary<NSString *, id> *)guestCompatibilityInfoForBundleName:(NSString *)bundleName;
+
+/// 切换单个 guest 的无插件兼容模式，并立即重新修补/签名。
+/// 开启后同时设置 dontInjectTweakLoader 与 dontLoadTweakLoader；关闭后恢复插件加载。
+- (void)configureGuestPluginIsolation:(BOOL)enabled
+                           bundleName:(NSString *)bundleName
+                           completion:(void (^)(BOOL success, NSError *_Nullable error))completion;
+
+/// 卸载一个已安装的 guest。
+/// preserveData=YES 时仅删除 .app；NO 时同时删除已知内部数据容器。
+/// 两种模式都会清理宿主和小组件中的启动选择。
 /// 必须从磁盘真删，否则 installedGuestBundleNames 下次扫描会把它捞回来（"删了又出现"）。
 /// @param bundleName  .app 目录名
+/// @param preserveData  是否保留 guest 数据
 /// @param error  失败原因
 /// @return YES 表示删除完成
-- (BOOL)uninstallGuest:(NSString *)bundleName error:(NSError **)error;
+- (BOOL)uninstallGuest:(NSString *)bundleName
+           preserveData:(BOOL)preserveData
+                  error:(NSError **)error;
 
 /// 本地签名一个已 patch 的 guest（ZSign + 证书来自 Keychain）
 - (BOOL)signGuestAtPath:(NSString *)appPath error:(NSError **)error;
@@ -108,11 +137,11 @@ typedef void (^TNBInstallCompletion)(BOOL success, NSString *_Nullable appBundle
 /// 配置后客端启动会跳过 JIT 检测，guest 用该证书 ZSign 重签后即可无 JIT 运行。
 + (BOOL)hasJITLessCertificate;
 
-/// 导入 JIT-less 证书。p12 数据与密码写入 App Group 共享存储（与上游 LCUtils 读取位置一致），
-/// 并同时写 standardUserDefaults 兜底。写入后所有已安装 guest 在下次启动时用新证书重签。
+/// 存储已由主 App 验证的 JIT-less 证书。p12 数据与密码原样写入 App Group 共享存储
+/// （与上游 LCUtils 读取位置一致），并同时写 standardUserDefaults 兜底。
 /// @param p12Data  .p12 文件的原始字节
-/// @param password p12 导入密码
-+ (void)importJITLessCertificate:(NSData *)p12Data password:(NSString *)password;
+/// @param password p12 导入密码；无密码传空字符串
++ (BOOL)storeJITLessCertificate:(NSData *)p12Data password:(NSString *)password;
 
 /// 移除 JIT-less 证书（回到需要 JIT 的模式）。
 + (void)removeJITLessCertificate;
