@@ -5,16 +5,15 @@
 
 ## 环境
 
-- 仓库：`SheldonJoO/TreeNB`（public），CI runner `macos-15-intel`，默认 Xcode 16.4，SDK iphoneos18.5。
-- 本机 macOS 12.7.6 / Xcode 14，**不能编译**，只在 CI 出包。
-- 上游源码在 CI 里由 `prepare_dependencies.sh` 浅拉到 `upstream/`，不入库。
+- 仓库：`SheldonJoO/TreeNB`（public），CI runner `macos-26`，Xcode 26，链接固定 `-ld_classic`。
+- 本机 Xcode 版本不符合 Xcode 26 约束，完整编译在 CI 出包。
+- 上游源码由 `prepare_dependencies.sh` 按 `config/dependency-lock.json` 固定提交并校验 SHA256 后解压到 `upstream/`，不入库。
 
 ## 构建链
 
 ```
 push → prepare_dependencies.sh
-         ├─ 浅拉 openSSS / TreeNewBee 到 upstream/
-         ├─ 下载 OpenSSL.xcframework
+         ├─ 按锁文件下载并校验 openSSS / TreeNewBee / litehook / OpenSSL
          ├─ patch_upstream.sh（删跳转分支 / 加容器 Tab / Widget 并入 / 身份归一 / 挂载适配源码）
          ├─ xcodegen generate
          └─ fix_scheme.py（从 pbxproj 重建正确 xcscheme）
@@ -149,15 +148,15 @@ ObjC 方法的尾参 `NSError **` 被 Swift 导入为 `throws`，参数标签会
 
 ### 29. `'NavigationStack' is only available in iOS 16.0 or newer` + 深链可选值误用
 `NavigationStack` 是 iOS 16 API，而 TreeNB 主 App 部署目标仍是 iOS 15（见 §25）；Spike 面板和容器页都直接用了它。另 `URLQueryItem.value` 是 `String?`，`Dictionary(uniqueKeysWithValues:)` 得到的 query 值是 `String?`，`guard let bundle = query["bundle-name"], !bundle.isEmpty` 仍然拿到可选值。
-修复：两个文件各加一个 `AdaptiveNavigation`（`if #available(iOS 16) { NavigationStack } else { NavigationView }`）包装内容；深链 query 改为 `compactMap` 过滤无值项，得到 `[String: String]`。经验：低部署目标 App 里写 SwiftUI 新容器 API 必须做 availability 分支；从 `URLComponents.queryItems` 建字典时先解包 value。
+修复：三个页面统一复用 `AdaptiveNavigation`（`if #available(iOS 16) { NavigationStack } else { NavigationView }`）；深链 query 逐个解包并保留第一个非空值，避免重复键触发 `Dictionary(uniqueKeysWithValues:)` trap。经验：低部署目标 App 里写 SwiftUI 新容器 API 必须做 availability 分支；外部 URL 的重复查询键不能直接交给会去重的字典构造器。
 
 ### 30. 主 App 链接报一堆 `XCTest.XCTAssert*` / `_OBJC_CLASS_$_XCTestCase` undefined
 TreeNB 的 `project.yml` 把 `upstream/openSSS/SideStore` 整棵树编进主 App，顺带收下了 `SideStore/Tests/**`（单元测试 + UI 测试）。这些文件引用 XCTest / Swift Testing / XCUITest，而主 App 没链这些框架。
 修复：SideStore source 加 `excludes: ['**/Tests/**']`。经验：上游仓库把测试目录和源码混在同一棵目录树时，xcodegen 递归 source 必须显式排除 Tests。
 
 ### 31. `_location_simulation_new/free/set/clear` undefined symbols
-patch_upstream.sh §6 把 DeviceGateway 的 IDevice.xcframework 从"作者本机路径"换成官方 release URL。上游 Package.swift 注释已经警告：该 release 编译时没开 `location_simulation` feature，头文件声明了但二进制里没有这 4 个符号。主 App 链接时暴露。
-修复：新增 `Sources/Compat/location_simulation_stubs.c`，提供无副作用的 C 桩（new 返回静态哑句柄并置 NULL error，set/clear 返回 NULL，free 空操作），由 patch 挂进主 App 源码树。定位模拟不是 TreeNB 单包闭环的必需能力；将来换成带该 feature 的 xcframework 时删掉桩即可。经验：上游注释里的"本地构建才有" warning 是定时炸弹，CI 必须落实兼容桩或换二进制。
+早期官方 release 的 IDevice.xcframework 没开 `location_simulation` feature，主 App 链接时缺少这 4 个符号；当时的兼容桩已被移除，不能再用“假成功”掩盖能力缺失。
+当前修复：`scripts/build_idevice.sh` 固定 SideStore/idevice 提交并开启 `obfuscate location_simulation`，`patch_upstream.sh` A6 强制使用本地 xcframework，`assemble_ipa.sh` 校验真实符号与 `tunnel_create_rppairing_with_options`。经验：依赖二进制缺功能时优先固定版本自编译并做符号硬校验；桩只能用于明确不需要该能力的场景，且必须如实失败。
 
 ### 32. IPA 里没有 PlugIns/AltWidgetExtension.appex
 Spike #55 首次构建成功，但解包发现 `Payload/TreeNB.app/` 里只有两个 LC framework 和 OpenSSL，没有小组件。原因：scheme 里虽然列了 `AltWidgetExtension`，那只保证扩展被**编译**；xcodegen 需要在主 App 的 dependencies 里写 `- target: AltWidgetExtension / embed: true` 才会生成 Embed App Extensions 阶段。
@@ -169,6 +168,13 @@ CI 全绿、IPA 也能解包，但爱思/侧载安装到真机时报：
 原因：`project.yml` 的 LiveContainerSwiftUI source 排除了 `**/Info.plist`，又没有指定 `INFOPLIST_FILE`，xcodegen 不会像原生工程那样自动生成一个；本机归档和 unzip 校验都不校验 framework 内 Info.plist，所以 CI 漏检。
 修复：新增 `config/LiveContainerSwiftUI-Info.plist`（标准 FMWK 键），target settings 里 `INFOPLIST_FILE` 指过去。
 经验：**IPA 能否安装 ≠ 能否编译**。framework 的 Info.plist 必须逐个核对；以后出包后应加一步 `unzip -p <ipa> Payload/*.app/Frameworks/*.framework/Info.plist | plutil` 自检，别等用户真机侧载才发现。
+
+### 35. 正式签名与发布验收
+
+- 签名 Secrets：`SIGNING_CERT_P12`、`SIGNING_CERT_PASSWORD`、`PROVISIONING_PROFILE`、`WIDGET_PROVISIONING_PROFILE`。主 App 与小组件必须使用同一签名身份，但各自使用独立描述文件和 entitlements；无密码 p12 的密码 Secret 留空。
+- `build.yml` 只接受 Xcode 26，产物同时绑定源提交、run ID、版本、构建时间、SHA256、大小和 Mach-O UUID；主程序 UUID 必须与 dSYM 一致。
+- `publish-artifact.yml` 只接受成功的 canonical `build.yml` run，核对 GitHub artifact digest 与 IPA SHA256，再上传到既有 Release；不创建 Release，不覆盖同名资产。
+- 依赖版本和 SHA256 统一记录在 `config/dependency-lock.json`。更新依赖必须显式修改锁文件，不允许 CI 拉取浮动分支或沿用未锁定旧目录。
 
 ### 34. 真机侧载第二次失败：LiveContainerShared.framework is missing its bundle executable
 修完 §33 后重装，installd 下一个错误：

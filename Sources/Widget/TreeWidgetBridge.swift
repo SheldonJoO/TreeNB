@@ -150,7 +150,8 @@ public enum TNBWidgetStore {
             kSecAttrAccount as String: pendingAccount
         ]
         SecItemDelete(del as CFDictionary)
-        guard Date().timeIntervalSince1970 - pending.timestamp < 10 else { return nil }
+        let age = Date().timeIntervalSince1970 - pending.timestamp
+        guard (0...10).contains(age), !pending.bundleName.isEmpty else { return nil }
         return pending
     }
 

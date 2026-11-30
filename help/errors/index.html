@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#050a07">
+<meta name="description" content="TreeNB Ⅱ 错误对照：搜索侧载安装、Apple ID 证书、树应用 guest、配对连接和崩溃日志，按错误码逐步排查。">
+<link rel="canonical" href="https://treenb.idoer.help/help/errors/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="TreeNB">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:title" content="TreeNB Ⅱ · 错误对照与日志反馈">
+<meta property="og:description" content="搜索 OperationError 8、9120、LCEngine、签名无效、TweakLoader 缺失和连接失败。">
+<meta property="og:url" content="https://treenb.idoer.help/help/errors/">
+<meta property="og:image" content="https://treenb.idoer.help/assets/social-card.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@SheldonJo_O">
+<meta name="twitter:creator" content="@SheldonJo_O">
+<meta name="twitter:title" content="TreeNB Ⅱ · 错误对照与日志反馈">
+<meta name="twitter:description" content="搜索错误码或报错原文，先定位，再处理。">
+<meta name="twitter:image" content="https://treenb.idoer.help/assets/social-card.png">
+<title>TreeNB Ⅱ · 错误对照与日志反馈</title>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<div class="shell">
+  <header class="site-header">
+    <a class="brand" href="../../"><span class="brand-mark" aria-hidden="true"><img src="../../assets/treenb-app-icon.png" alt="" width="120" height="120"></span><span><strong>TreeNB Ⅱ</strong><small>帮助中心 / 错误对照</small></span></a>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="打开导航">菜单</button>
+    <nav class="site-nav" id="site-nav" aria-label="主导航"><a href="../../#install">安装工作台</a><a href="../pairing-file/index.html">配对与使用</a><a href="../errors/index.html" aria-current="page">错误排查</a><a href="../privacy/index.html">隐私与反馈</a><a href="https://github.com/SheldonJoO/TreeNB/releases/tag/v1.4.8">发行页</a></nav>
+  </header>
+  <main id="main">
+    <section class="hero">
+      <p class="eyebrow">TREE NB HELP // DIAGNOSTICS</p>
+      <h1>先看错误属于哪一段，<span>再动手。</span></h1>
+      <p class="lede">侧载安装、Apple ID 证书和树应用 guest 是三套不同状态。相同的数字也可能属于不同错误域，处理前先看完整原文。</p>
+      <div class="meta-row"><span class="tag">与 App 内排查条目对齐</span><span class="tag">适用于 v1.4.8 / 2115</span><span class="tag">无需上传日志即可搜索</span></div>
+    </section>
+
+    <div class="ok"><strong>反馈前先做一件事：</strong>在 TreeNB 的「错误对照与日志」重新复现，分别导出侧载日志和 guest 启动日志，再按下面条目检查。不要只截一句“连接失败”或单独一个 code 8。</div>
+
+    <section class="section" aria-labelledby="search-title">
+      <div class="section-head"><div><p class="eyebrow">01 / 搜索</p><h2 id="search-title">输入错误码、英文原文或现象</h2></div><p>例如：OperationError 8、9120、code signature invalid、TweakLoader、配对失败。</p></div>
+      <label class="search-box" for="error-search"><span class="sr-only">搜索错误指南</span><input id="error-search" type="search" placeholder="搜索错误码或报错原文" autocomplete="off"><button class="btn secondary small" id="clear-search" type="button">清空</button></label>
+      <p id="result-count" role="status" aria-live="polite">15 条结果</p>
+      <div class="error-list">
+        <details class="error-card" id="operation-8-active-certificate" data-keywords="operationerror 8 active certificate missing 参数无效 激活证书缺失 侧载 证书">
+          <summary><small>侧载 / TreeNB.OperationError · 8</small><h2>激活证书缺失</h2></summary>
+          <div class="error-body"><div class="signature">Invalid parameters: Active certificate is missing.</div><h3>常见原因</h3><ul><li>当前 Apple ID / 团队没有对应的证书私钥；门户里看得到证书，不代表本机可以签名。</li><li>切换账号时目标团队没有已归档证书。1747 已提供可见的多证书切换，并保留各账号原始 p12 与独立密码。</li></ul><h3>按顺序处理</h3><ol><li>打开 树应用 → ⋯ → Apple ID 证书。</li><li>选择出错的 Apple ID，导入包含目标团队私钥的 p12。</li><li>有密码就输入原密码，无密码则留空。</li><li>确认该团队证书已归档，再切换团队并重新侧载。</li></ol><div class="notice"><strong>注意：</strong>导入已有证书不会吊销电脑侧使用的证书。切换账号本身不需要重新输入 Apple ID 密码。</div></div>
+        </details>
+        <details class="error-card" id="appid-limit-9120" data-keywords="9120 app id limit maximum 免费账号 限额 appid">
+          <summary><small>Apple 门户 / 9120</small><h2>免费账号 App ID 限额</h2></summary>
+          <div class="error-body"><div class="signature">Your maximum App ID limit has been reached.
+You may create up to 10 App IDs every 7 days. (code: 9120)</div><h3>原因</h3><p>Apple 对免费开发者账号限制每 7 天最多创建 10 个 App ID。这是门户限制，不是证书丢失。</p><h3>处理</h3><ol><li>等待限额重置后再试。</li><li>确定不用的 App ID 可在 Apple 开发者门户删除后再创建。</li><li>也可以导入另一个 Apple ID 的团队证书；不要用重复 bundle id 绕过限额。</li></ol><div class="notice"><strong>9120 与 OperationError 8 是两回事。</strong>解决限额后，仍需确认设备上有对应团队的私钥。</div></div>
+        </details>
+        <details class="error-card" id="guest-code-signature" data-keywords="dlopen code signature invalid dyld 代码签名 无效 树app guest 闪退">
+          <summary><small>树应用 / DYLD</small><h2>代码签名无效</h2></summary>
+          <div class="error-body"><div class="signature">dlopen(...): code signature invalid
+sliceOffset / codeBlobOffset / codeBlobSize</div><h3>常见原因</h3><ul><li>guest 修补或签名没有完成。</li><li>导入 guest 后更换了 JIT-less 证书，旧 guest 尚未重新签名。</li></ul><h3>处理</h3><ol><li>在 ⋯ → 无 JIT 证书设置确认 p12 和密码有效。</li><li>执行“重签所有应用”，等待全部完成。</li><li>回到应用列表重新打开树应用。</li><li>仍失败时，保留原 IPA 和证书，删除后重新导入未修改 IPA，并导出 guest 日志。</li></ol><div class="notice">不要通过关闭系统代码签名校验来“修复”，也不要自动吊销电脑侧证书。</div></div>
+        </details>
+        <details class="error-card" id="tweakloader-missing" data-keywords="tweakloader missing no such file dylib 缺少 preflight.tweakloader.missing">
+          <summary><small>树应用 / TweakLoader</small><h2>缺少 TweakLoader</h2></summary>
+          <div class="error-body"><div class="signature">TweakLoader.dylib: no such file or directory
+preflight.tweakloader.missing</div><h3>原因</h3><p>TreeNB 主包不完整，或 Documents/Tweaks 软链接没有建立成功。这条错误指向宿主主包，不是被侧载应用自身的 dylib。</p><h3>处理</h3><ol><li>在 guest 日志中查找 preflight.tweakloader.missing 或 symlink。</li><li>重新安装完整 TreeNB 主包，不要只重装树应用。</li><li>确认设备存储空间充足后再次打开树应用。</li></ol></div>
+        </details>
+        <details class="error-card" id="engine-missing" data-keywords="lcengineerror 9 13 lcappinfo 引擎组件缺失">
+          <summary><small>容器 / LCEngineErrorDomain · 9 / 13</small><h2>容器引擎组件缺失</h2></summary>
+          <div class="error-body"><div class="signature">LCAppInfo 不可用 / 引擎组件缺失</div><h3>原因与处理</h3><p>TreeNB 主包内的 LiveContainer framework 未加载或安装不完整。完全结束 TreeNB 后重开；仍失败则重装完整主包。不要反复删除树应用数据，导入另一张 p12 通常也不能解决。</p><p>持续出现时，导出日志和系统 .ips 后反馈。</p></div>
+        </details>
+        <details class="error-card" id="engine-restart-14" data-keywords="lcengineerror 14 restart guest jit jitless 无法重启">
+          <summary><small>容器 / LCEngineErrorDomain · 14</small><h2>无法重启进入树应用</h2></summary>
+          <div class="error-body"><div class="signature">无法重启进入 guest</div><h3>原因</h3><p>当前没有可用 JIT，或 JIT-less 证书尚未正确配置。</p><h3>处理</h3><ol><li>确认 TreeNB 由支持 JIT 的侧载方式运行，或已导入有效 JIT-less p12。</li><li>使用 ⋯ → 一键自举中心检查配对和证书状态。</li><li>配置完成后重新点树应用，不要在后台连续快速重试。</li></ol><div class="notice">证书只解决 JIT-less 路径，不会给系统注入 JIT。</div></div>
+        </details>
+        <details class="error-card" id="engine-container" data-keywords="lcengineerror 2 4 20 21 目录 guest 不存在 删除失败 储存空间">
+          <summary><small>容器 / LCEngineErrorDomain · 2 / 4 / 20 / 21</small><h2>容器目录或应用不存在</h2></summary>
+          <div class="error-body"><div class="signature">目录创建失败 / guest 不存在 / 删除失败</div><h3>常见原因</h3><ul><li>设备存储空间不足、容器目录不可写，或列表保留失效记录。</li><li>侧载重签后 App Group 不可用，容器回退到 Documents。</li></ul><h3>处理</h3><ol><li>检查 iPhone 储存空间并关闭占用较大的后台任务。</li><li>回到树应用列表下拉刷新。</li><li>条目指向不存在的应用时，删除该条目后重新导入 IPA。</li></ol></div>
+        </details>
+        <details class="error-card" id="zsign-8" data-keywords="lcengineerror 8 zsign 签名失败 重签">
+          <summary><small>容器 / LCEngineErrorDomain · 8</small><h2>树应用重签失败</h2></summary>
+          <div class="error-body"><div class="signature">ZSign 签名失败</div><h3>常见原因</h3><p>p12 密码错误、证书过期、证书不含私钥，或 guest 包已经损坏。</p><h3>处理</h3><ol><li>重新导入原始 p12，密码使用导出时的密码；无密码证书留空。</li><li>执行重签所有应用，记录失败应用名。</li><li>对失败的单个应用删除后重新导入 IPA。</li></ol><div class="notice"><strong>这个 code 8 属于 LCEngineErrorDomain。</strong>它与 TreeNB.OperationError 8 的含义不同。</div></div>
+        </details>
+        <details class="error-card" id="ipa-invalid" data-keywords="lcengineerror 7 11 12 ipa 解压 payload info.plist 导入失败">
+          <summary><small>导入 / LCEngineErrorDomain · 7 / 11 / 12</small><h2>IPA 导入失败</h2></summary>
+          <div class="error-body"><div class="signature">Payload/*.app、Info.plist 缺失或解压失败</div><h3>原因</h3><p>文件不是有效 IPA、下载不完整，或压缩包结构不是标准 Payload/*.app。</p><h3>处理</h3><ol><li>从原始来源重新下载，确认文件大小完整。</li><li>不要用聊天软件二次压缩，也不要重命名伪造 .ipa 扩展名。</li><li>使用“安装 IPA”重新导入；仍失败则保留原文件并导出日志。</li></ol></div>
+        </details>
+        <details class="error-card" id="device-connection" data-keywords="no device connection pairing minimuxer idevice 配对 连接失败 usb vpn">
+          <summary><small>设备 / IDeviceGateway / Minimuxer</small><h2>设备连接或配对失败</h2></summary>
+          <div class="error-body"><div class="signature">no device / connection failed / pairing error</div><h3>常见原因</h3><p>USB 连接不稳定、配对文件失效、设备未解锁，或网络路径不适用于当前连接模式。</p><h3>处理</h3><ol><li>解锁 iPhone，重新插拔数据线并确认“信任此电脑”。</li><li>在一键自举中心重新导入有效配对文件。</li><li>Wi-Fi / VPN 模式确认手机与运行环境可互相访问。</li><li>查看日志中的 stage、domain 和 code，不要只看“连接失败”。</li></ol><div class="notice">切换 Apple ID 不需要重新配对；配对文件和账号证书是两套数据。</div></div>
+        </details>
+        <details class="error-card" id="profile-install" data-keywords="profile misagent provisioning 描述文件 sigsegv exc_bad_access 安装">
+          <summary><small>侧载 / installProvisioningProfile</small><h2>描述文件安装失败或崩溃</h2></summary>
+          <div class="error-body"><div class="signature">installProvisioningProfile / misagent_install
+EXC_BAD_ACCESS / SIGSEGV</div><h3>原因</h3><p>旧版把 C libimobiledevice 与 Rust IDevice 的同名 misagent 函数一起链接，函数返回类型可能被错误解读；普通连接或描述文件错误也会导致安装失败，需按日志中的真实错误码区分。</p><h3>处理</h3><ol><li>使用包含对应 A7/B1err 修复的版本。</li><li>导出诊断日志，不要反复点击安装。</li><li>伴随 SIGSEGV 时保存系统 .ips，便于按 UUID 符号化。</li></ol><div class="notice">不能仅凭提示文案判断崩溃已经修复，需要真实设备与日志证据。</div></div>
+        </details>
+        <details class="error-card" id="switch-missing-certificate" data-keywords="切换 团队 证书 未归档 missing certificate">
+          <summary><small>账号 / 团队切换</small><h2>切换团队时提示缺少证书</h2></summary>
+          <div class="error-body"><div class="signature">此团队尚未归档证书
+这个 ID 还没有可用的团队签名证书</div><h3>处理</h3><ol><li>点该 Apple ID 的“为此 ID 导入 p12 证书”。</li><li>导入与 10 位 Team ID 对应的 p12。</li><li>确认团队显示“证书已归档”后再切换。</li></ol><div class="notice">找不到证书时不应清空当前证书，也不应把旧团队证书错配给新团队。</div></div>
+        </details>
+        <details class="error-card" id="no-stored-team" data-keywords="no stored team identifier 团队 不存在 switch ou asn.1">
+          <summary><small>账号 / Core Data</small><h2>找不到已保存的团队</h2></summary>
+          <div class="error-body"><div class="signature">No stored team with identifier</div><h3>处理</h3><ol><li>导入该团队的 p12，从证书识别并补建团队记录。</li><li>或在团队选择页手动填写准确的 10 位 Team ID。</li><li>重新切换，不要重新登录已有账号。</li></ol><p>OU 是 X.509 ASN.1 字段；可靠的解析方式是读取证书主题，而不是在 DER 二进制里搜索明文 <code>OU=</code>。</p></div>
+        </details>
+        <details class="error-card" id="sigsegv" data-keywords="sigsegv exc_bad_access kern_invalid_address ips 闪退 崩溃">
+          <summary><small>主包 / 系统分析</small><h2>主包闪退：SIGSEGV / EXC_BAD_ACCESS</h2></summary>
+          <div class="error-body"><div class="signature">EXC_BAD_ACCESS · SIGSEGV · KERN_INVALID_ADDRESS</div><h3>为什么不能只看弹窗</h3><p>这可能来自原生指针生命周期、FFI ABI 或动态库签名。单凭弹窗无法可靠判断。</p><h3>保留这些证据</h3><ol><li>记录发生前的操作：侧载、安装描述文件、切账号或启动树应用。</li><li>保存系统分析报告：设置 → 隐私与安全性 → 分析与改进 → 分析数据。</li><li>导出侧载和 guest 两份独立日志。</li><li>附上 TreeNB 版本、iPhone 型号、系统版本和 .ips。</li></ol></div>
+        </details>
+        <details class="error-card" id="paired-device-name" data-keywords="配对 设备 列表 没有 treenb 开发者模式 已知问题">
+          <summary><small>系统 / 开发者模式</small><h2>配对后设备列表没有 TreeNB 名称</h2></summary>
+          <div class="error-body"><h3>当前状态</h3><p>这是已记录的下一版问题。系统“已配对设备”列表使用哪个字段，需要真机证据确认。</p><h3>现在如何判断</h3><p>以 TreeNB 内设备状态和实际签名、安装结果为准，不要因为系统列表没有显示名称就反复删除配对文件或证书。</p><p>若设备实际不可用，请按上面的“设备连接或配对失败”处理，并导出日志。</p></div>
+        </details>
+      </div>
+      <div class="empty" id="search-empty" hidden>没有找到对应条目。请换一个错误码或英文关键词；仍无结果时，按下方步骤反馈。</div>
+    </section>
+
+    <section class="section" aria-labelledby="feedback-title">
+      <div class="section-head"><div><p class="eyebrow">02 / 反馈</p><h2 id="feedback-title">把能复现的证据打包</h2></div><p>反馈邮箱只接收你主动发送的内容。发送之前，请先检查附件。</p></div>
+      <div class="grid two">
+        <article class="card"><h3>建议提供</h3><ul><li>完整错误码与错误域，例如 TreeNB.OperationError 8。</li><li>复现步骤、TreeNB 版本、iPhone 型号与系统版本。</li><li>侧载日志、guest 日志和必要的系统 .ips。</li><li>问题出现前是否切换账号、导入证书或启动 guest。</li></ul></article>
+        <article class="card"><h3>绝对不要发送</h3><ul><li>Apple ID 密码、2FA 验证码、恢复密钥。</li><li>p12、私钥、Token、完整配对文件、UDID。</li><li>anisette 密钥或包含上述内容的原始日志。</li><li>无关聊天记录、相册与其他账号信息。</li></ul></article>
+      </div>
+      <div class="actions"><a class="btn" href="mailto:zhuxiandong@gmail.com?subject=TreeNB%20%E9%94%99%E8%AF%AF%E5%8F%8D%E9%A6%88">发送反馈邮件</a><a class="btn secondary" href="../privacy/index.html">查看隐私与脱敏说明</a><a class="btn secondary" href="https://github.com/SheldonJoO/TreeNB/issues">提交 GitHub Issue</a></div>
+    </section>
+  </main>
+  <footer class="site-footer"><div class="footer-row"><span>TreeNB Ⅱ · 错误对照</span><span>没有匹配的错误，不代表没有问题；请保留原始证据。</span></div><div class="footer-links"><a href="../../">安装工作台</a><a href="../pairing-file/index.html">配对与使用</a><a href="../privacy/index.html">隐私与反馈</a><a href="../../updates/latest.json">更新清单</a></div></footer>
+</div>
+<script src="../../assets/site.js"></script>
+<script>
+document.getElementById('clear-search').addEventListener('click', function () {
+  var input = document.getElementById('error-search');
+  input.value = '';
+  input.dispatchEvent(new Event('input'));
+  input.focus();
+});
+</script>
+</body>
+</html>

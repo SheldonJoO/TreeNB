@@ -34,8 +34,8 @@ struct JITLessCertificateView: View {
                         Text(hasCert ? "已配置 JIT-less 证书" : "未配置证书")
                             .font(.headline)
                         Text(hasCert
-                             ? "已内置证书并在首次启动自动导入；容器应用会用此证书重签、跳过 JIT 检测。"
-                             : "本包已内置签名证书，首次启动自动导入；如需更换可在此手动导入。")
+                             ? "容器应用会用此证书重签、跳过 JIT 检测直接启动。"
+                             : "未配置证书，容器应用需要 JIT 才能启动。可点下方「重置为当前账号证书」一键恢复。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -46,6 +46,11 @@ struct JITLessCertificateView: View {
             }
 
             Section {
+                SwiftUI.Button {
+                    resetToCurrentAccountCertificate()
+                } label: {
+                    Label("重置为当前账号证书", systemImage: "arrow.triangle.2.circlepath")
+                }
                 SwiftUI.Button {
                     showImporter = true
                 } label: {
@@ -71,12 +76,12 @@ struct JITLessCertificateView: View {
             } header: {
                 Text("证书操作")
             } footer: {
-                Text("内置证书随 App 包分发，仅用于本机 JIT-less 重签；包内含私钥，请勿公开分发此安装包。")
+                Text("证书只保存在本机 App Group 存储，用于 JIT-less 重签；含私钥，请勿公开分享。")
                     .font(.footnote)
             }
 
             Section {
-                Text("1. 本包内置侧载证书，首次启动自动导入并自动重签已安装应用，无需手动操作。\n2. 如需改用其他证书，可在此导入 .p12（无密码留空）→ 点「重签所有应用」。\n3. 之后新导入的 IPA 会自动用当前证书签名。")
+                Text("1. 推荐点「重置为当前账号证书」：直接读取你在「我的」里登录的 Apple ID 签名证书（与侧载本 App 用的是同一张，team 天然匹配），导入后自动重签所有应用，一步到位。\n2. 若提示没有账号证书，请先登录 Apple ID 并用它侧载过 App，再回来重置。\n3. 也可手动导入 .p12（无密码留空）→ 点「重签所有应用」。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } header: {
@@ -86,12 +91,18 @@ struct JITLessCertificateView: View {
         .navigationTitle("无 JIT 证书")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showImporter) {
-            P12Importer { data in
+            TNBDataImporter { result in
                 showImporter = false
+                guard case .success(let data) = result else {
+                    if case .failure(let error) = result, (error as? CocoaError)?.code != .userCancelled {
+                        pendingP12 = nil
+                        message = "证书读取失败：\(error.localizedDescription)"
+                        showMessage = true
+                    }
+                    return
+                }
                 pendingP12 = data
                 showPasswordAlert = true
-            } onCancel: {
-                showImporter = false
             }
         }
         .alert("输入 p12 密码", isPresented: $showPasswordAlert) {
@@ -108,15 +119,72 @@ struct JITLessCertificateView: View {
         }
     }
 
+    /// 一键「重置/复原」：清空旧证书，改用当前 openSSS 登录账号的签名证书。
+    /// 这张 p12 就是侧载本 App 用的那张，team 与宿主天然一致，
+    /// 避免手动导文件时 team 对不上导致的 code signature invalid。
+    private func resetToCurrentAccountCertificate() {
+        // CertificateManager 与主 App 同 target（TreeNB module），无需 import。
+        // 冷启动时 shared.init 的 loadActiveCertificate 用 try? 可能静默失败，
+        // 对齐上游 AccountVerificationRow 的兜底：内存没有就再主动从 Keychain 读一次。
+        let cm = CertificateManager.shared
+        let active = cm.activeCertificate ?? (try? cm.loadActiveCertificate())
+        guard let active else {
+            message = "当前没有账号证书。请先在「我的」页登录 Apple ID，并用它成功侧载过 App，再回来重置。"
+            showMessage = true
+            return
+        }
+        let p12 = active.p12Data
+        let pass = active.password ?? ""
+        guard !p12.isEmpty else {
+            message = "账号证书数据为空，无法重置。请重新登录 Apple ID 后再试。"
+            showMessage = true
+            return
+        }
+        do {
+            try TNBCertificateImport.validate(p12, password: pass)
+        } catch {
+            message = "证书验证失败，原证书未改动。\(error.localizedDescription)"
+            showMessage = true
+            return
+        }
+        guard LCEngineEntry.storeJITLessCertificate(p12, password: pass) else {
+            message = "证书保存失败，原证书未改动。"
+            showMessage = true
+            return
+        }
+        hasCert = LCEngineEntry.hasJITLessCertificate()
+        // 重置后自动重签所有已装 guest，省去用户再点一次，
+        // 并把「已重置」与重签结果合成一条弹窗，避免连弹两次。
+        isResigning = true
+        LCEngineEntry.resignAllGuests { success, detail in
+            isResigning = false
+            message = "已重置为当前账号证书。重签结果：\(detail)"
+            showMessage = true
+        }
+    }
+
     private func commitImport() {
         guard let data = pendingP12 else { return }
-        LCEngineEntry.importJITLessCertificate(data, password: password)
+        do {
+            try TNBCertificateImport.validate(data, password: password)
+        } catch {
+            pendingP12 = nil
+            password = ""
+            message = "证书导入失败，原证书未改动。\(error.localizedDescription)"
+            showMessage = true
+            return
+        }
+        guard LCEngineEntry.storeJITLessCertificate(data, password: password) else {
+            pendingP12 = nil
+            password = ""
+            message = "证书保存失败，原证书未改动。"
+            showMessage = true
+            return
+        }
         pendingP12 = nil
         password = ""
         hasCert = LCEngineEntry.hasJITLessCertificate()
-        message = hasCert
-            ? "证书已导入。请点「重签所有应用」，让已安装的应用也能无 JIT 启动。"
-            : "证书导入失败，请确认数据与密码正确。"
+        message = "证书已导入。请点「重签所有应用」，让已安装的应用也能无 JIT 启动。"
         showMessage = true
     }
 
@@ -126,57 +194,6 @@ struct JITLessCertificateView: View {
             isResigning = false
             message = detail
             showMessage = true
-        }
-    }
-}
-
-// MARK: - p12 文件选择器（UIDocumentPicker 承载 VC，避免 sheet root 不弹的坑）
-private struct P12Importer: UIViewControllerRepresentable {
-    let onPick: (Data) -> Void
-    let onCancel: () -> Void
-
-    func makeUIViewController(context: Context) -> P12HostViewController {
-        let host = P12HostViewController()
-        host.coordinator = context.coordinator
-        return host
-    }
-    func updateUIViewController(_ ui: P12HostViewController, context: Context) {}
-    func makeCoordinator() -> Coordinator { Coordinator(onPick: onPick, onCancel: onCancel) }
-
-    final class P12HostViewController: UIViewController {
-        weak var coordinator: Coordinator?
-        private var presented = false
-        override func viewDidAppear(_ animated: Bool) {
-            super.viewDidAppear(animated)
-            guard !presented, let coordinator else { return }
-            presented = true
-            // p12 归到 public.data；用 .data/.item 兜底，能选到 .p12 文件。
-            let types: [UTType] = [.data, .item, .archive]
-            let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
-            picker.delegate = coordinator
-            picker.allowsMultipleSelection = false
-            present(picker, animated: false)
-        }
-    }
-
-    final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        let onPick: (Data) -> Void
-        let onCancel: () -> Void
-        init(onPick: @escaping (Data) -> Void, onCancel: @escaping () -> Void) {
-            self.onPick = onPick; self.onCancel = onCancel
-        }
-        func documentPicker(_ controller: UIDocumentPickerViewController,
-                            didPickDocumentsAt urls: [URL]) {
-            guard let url = urls.first else { return }
-            let accessed = url.startAccessingSecurityScopedResource()
-            let data = try? Data(contentsOf: url)
-            if accessed { url.stopAccessingSecurityScopedResource() }
-            controller.dismiss(animated: false) { [weak self] in
-                if let data { self?.onPick(data) } else { self?.onCancel() }
-            }
-        }
-        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-            controller.dismiss(animated: false) { [weak self] in self?.onCancel() }
         }
     }
 }

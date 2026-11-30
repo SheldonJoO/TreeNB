@@ -109,35 +109,42 @@ struct TreeLaunchWidgetView: View {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 12) {
                         ForEach(entry.apps) { AppTile(app: $0, iconSize: 58) }
                     }
-                case .accessoryCircular:
-                    if let app = entry.apps.first {
-                        LaunchLabel(app: app) {
-                            ZStack {
-                                AccessoryWidgetBackground()
-                                if let img = app.image {
-                                    Image(uiImage: img).resizable().scaledToFit().padding(8)
-                                } else {
-                                    Image(systemName: "tree.fill")
+                default:
+                    if #available(iOS 16.0, *) {
+                        switch family {
+                        case .accessoryCircular:
+                            if let app = entry.apps.first {
+                                LaunchLabel(app: app) {
+                                    ZStack {
+                                        AccessoryWidgetBackground()
+                                        if let img = app.image {
+                                            Image(uiImage: img).resizable().scaledToFit().padding(8)
+                                        } else {
+                                            Image(systemName: "tree.fill")
+                                        }
+                                    }
                                 }
                             }
-                        }
-                    }
-                case .accessoryRectangular:
-                    HStack(spacing: 8) {
-                        ForEach(Array(entry.apps.prefix(3))) { app in
-                            LaunchLabel(app: app) {
-                                VStack { appIcon(app); Text(app.name).font(.caption2).lineLimit(1) }
+                        case .accessoryRectangular:
+                            HStack(spacing: 8) {
+                                ForEach(Array(entry.apps.prefix(3))) { app in
+                                    LaunchLabel(app: app) {
+                                        VStack { appIcon(app); Text(app.name).font(.caption2).lineLimit(1) }
+                                    }
+                                }
                             }
+                        case .accessoryInline:
+                            if let app = entry.apps.first {
+                                LaunchLabel(app: app) {
+                                    Label(app.name, systemImage: "tree.fill")
+                                }
+                            }
+                        default:
+                            EmptyView()
                         }
+                    } else {
+                        EmptyView()
                     }
-                case .accessoryInline:
-                    if let app = entry.apps.first {
-                        LaunchLabel(app: app) {
-                            Label(app.name, systemImage: "tree.fill")
-                        }
-                    }
-                default:
-                    EmptyView()
                 }
             }
         }
@@ -191,13 +198,20 @@ private struct WidgetBackground: ViewModifier {
 
 struct TreeLaunchWidget: Widget {
     let kind = "com.openssai.app.treeLaunchWidget"
+    private var families: [WidgetFamily] {
+        var families: [WidgetFamily] = [.systemSmall, .systemMedium, .systemLarge]
+        if #available(iOS 16.0, *) {
+            families.append(contentsOf: [.accessoryCircular, .accessoryRectangular, .accessoryInline])
+        }
+        return families
+    }
+
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: TreeLaunchProvider()) { entry in
             TreeLaunchWidgetView(entry: entry)
         }
         .configurationDisplayName("🌲树应用")
         .description("一键打开树应用容器中已安装的应用")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge,
-                            .accessoryCircular, .accessoryRectangular, .accessoryInline])
+        .supportedFamilies(families)
     }
 }

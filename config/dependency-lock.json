@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "dependencies": {
+    "openSSS": {
+      "url": "https://codeload.github.com/SheldonJoO/openSSS/tar.gz/1dfd039193b4be01e80715bb67890baae466c2e7",
+      "sha256": "ba520cfae91502abfe08b2528134d89494072490eb98a41d8d1b10d98243865d"
+    },
+    "TreeNewBee": {
+      "url": "https://codeload.github.com/SheldonJoO/TreeNewBee/tar.gz/637fa67f0468cd51c9b0f21a370497c1a10a09dc",
+      "sha256": "6edc145db1197ed7fdbbc9bce06ebb331f9360e4945961e101585f75536a8282"
+    },
+    "litehook": {
+      "url": "https://codeload.github.com/LiveContainer/litehook/tar.gz/a7e9f599d7f0b3d77008ad62bf10cb10dab6eca9",
+      "sha256": "ca7a91e326b17d17ea13ead4dcc8dcee3d8d415b0b014a3114e24d06afd4c8ad"
+    },
+    "OpenSSL": {
+      "url": "https://github.com/krzyzanowskim/OpenSSL/releases/download/3.6.5000/OpenSSL.xcframework.zip",
+      "sha256": "f50188506490c643715489217d32e458d06cee5579399ff616f0ce2038169fea"
+    }
+  }
+}

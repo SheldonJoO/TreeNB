@@ -45,14 +45,5 @@ public final class ContainerTabViewController: UIViewController {
             host.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
         host.didMove(toParent: self)
-
-        // guest 退出后回到这个 Tab 时刷新列表
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(guestDidExit),
-            name: Notification.Name("TNBGuestDidExitNotification"), object: nil)
-    }
-
-    @objc private func guestDidExit() {
-        // SwiftUI 视图通过 environmentObject 自己响应；这里留钩子给需要原生刷新的场景
     }
 }

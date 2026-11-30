@@ -7,8 +7,6 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ARCHIVE_PATH="${ARCHIVE_PATH:-build/TreeNB.xcarchive}"
 SCHEME="${SCHEME:-TreeNB}"
-STAMP=$(date +%Y%m%d%H%M)
-OUT="build/TreeNB-${STAMP}-unsigned.ipa"
 
 echo "==> [1/4] 解出 archive 的 Payload"
 rm -rf build/Payload
@@ -32,13 +30,13 @@ echo "  UIBackgroundModes 含 location，校验通过"
 # 且不得编入旧的 C 假桩（否则 duplicate symbol 或定位仍是假的）。
 IDEF_LIB="upstream/openSSS/local/idevice/swift/IDevice.xcframework/ios-arm64/libidevice_ffi.a"
 if [ ! -f "$IDEF_LIB" ]; then
-  echo "致命错误: 缺少自编译 IDevice 产物 $IDEF_LIB，虚拟定位会失效。" >&2
+  echo "致命错误: 缺少自编译 IDevice 产物 ${IDEF_LIB}，虚拟定位会失效。" >&2
   echo "请确认 CI/本地已跑 scripts/build_idevice.sh。" >&2
   exit 1
 fi
-for locsym in location_simulation_new location_simulation_set location_simulation_clear location_simulation_free; do
+for locsym in location_simulation_new location_simulation_set location_simulation_clear location_simulation_free pairable_host_prepare_with_file; do
   if [ "$(nm -gU "$IDEF_LIB" 2>/dev/null | grep -c "_${locsym}$")" -eq 0 ]; then
-    echo "致命错误: 自编译 IDevice 缺定位符号 _${locsym}，虚拟定位不会生效。" >&2
+    echo "致命错误: 自编译 IDevice 缺必需符号 _${locsym}，定位或 RemoteRP 持久身份不会生效。" >&2
     exit 1
   fi
 done
@@ -46,7 +44,7 @@ if [ -f "upstream/openSSS/AltStore/TreeNB/location_simulation_stubs.c" ]; then
   echo "致命错误: 定位假桩 location_simulation_stubs.c 被编入，与真符号冲突。" >&2
   exit 1
 fi
-echo "  虚拟定位真修复校验通过（自编译四符号齐全 + 无假桩）"
+echo "  虚拟定位与 RemoteRP 持久身份校验通过（自编译符号齐全 + 无假桩）"
 
 # IPA 文档类型：UIDocumentPicker 按 com.apple.itunes.ipa 过滤，缺声明则选不了 .ipa 文件。
 IPA_DECL=$(/usr/libexec/PlistBuddy -c "Print :UTImportedTypeDeclarations" "$APP/Info.plist" 2>/dev/null || true)
@@ -138,9 +136,9 @@ if ! grep -q 'func consumePendingLaunch' "$WIDGET_BRIDGE" 2>/dev/null; then
   echo "致命错误: TreeWidgetBridge 缺少 consumePendingLaunch，widget pending 通道不成立。" >&2
   exit 1
 fi
-LAUNCH_INTENT="upstream/openSSS/AltWidget/TreeNB/TNBLaunchGuestIntent.swift"
-if [ ! -f "$LAUNCH_INTENT" ] || ! grep -q 'writePendingLaunch' "$LAUNCH_INTENT"; then
-  echo "致命错误: 缺少 TNBLaunchGuestIntent（widget 点击直达 guest 的 App Intent）。" >&2
+WIDGET_VIEW="upstream/openSSS/AltWidget/TreeNB/TreeLaunchWidget.swift"
+if [ ! -f "$WIDGET_VIEW" ] || ! grep -q 'app.launchURL' "$WIDGET_VIEW" || ! grep -q 'Link(destination: url)' "$WIDGET_VIEW"; then
+  echo "致命错误: TreeLaunchWidget 缺少 Link 深链入口，小组件无法直达 guest。" >&2
   exit 1
 fi
 if grep -q '^@UIApplicationMain' upstream/openSSS/AltStore/AppDelegate.swift 2>/dev/null; then
@@ -298,16 +296,23 @@ if [ -f "$APPS_SRC" ] && ! grep -q 'navigationItem.title = "🌲TreeNB Ⅱ"' "$A
   echo "致命错误: 应用页大标题未改成 TreeNB Ⅱ。" >&2
   exit 1
 fi
-if [ -f "$PROFILE_SRC" ] && ! grep -q 'title: "支持 TreeNB Ⅱ"' "$PROFILE_SRC"; then
-  echo "致命错误: 支持入口未改成 TreeNB Ⅱ。" >&2
+if [ -f "$PROFILE_SRC" ] && ! grep -q 'title: "支持与动力"' "$PROFILE_SRC"; then
+  echo "致命错误: 支持入口未改成支持与动力。" >&2
   exit 1
 fi
-# 4) 容器页：标题 inline（回顶部）+ 小组件图标改星标（与布局切换图标区分）。
+# 4) 容器页：标题 inline（回顶部）+ 小组件仍用星标 + 顶栏只留左侧单图标。
+# B1r 起星标/魔法棒/钥匙/安装都收进右侧 ellipsis.circle 二级菜单，
+# 所以这里既接受旧的 Image(...) 也接受新的 Label(..., systemImage:)。
 if [ -f "$ROOT_VIEW" ]; then
   grep -q 'navigationBarTitleDisplayMode(.inline)' "$ROOT_VIEW" \
     || { echo "致命错误: TreeApps 标题未设 inline，会落在半中位置。" >&2; exit 1; }
-  grep -q 'Image(systemName: "star.fill")' "$ROOT_VIEW" \
-    || { echo "致命错误: 小组件设置图标未改成星标（与布局切换太像）。" >&2; exit 1; }
+  if ! grep -q 'Image(systemName: "star.fill")' "$ROOT_VIEW" \
+     && ! grep -q 'systemImage: "star.fill"' "$ROOT_VIEW"; then
+    echo "致命错误: 小组件设置图标未改成星标（与布局切换太像）。" >&2
+    exit 1
+  fi
+  grep -q 'ellipsis.circle' "$ROOT_VIEW" \
+    || { echo "致命错误: 顶栏二级菜单（ellipsis.circle）丢失。" >&2; exit 1; }
 fi
 # 5) Widget 图标放大到接近原生主屏（>=58pt），不再用 42pt 小图标。
 if [ -f "$WIDGET_VIEW" ] && ! grep -q 'iconSize: 60' "$WIDGET_VIEW"; then
@@ -487,11 +492,318 @@ if ! grep -q 'password ?: @""' "$ENGINE_SRC"; then
   echo "致命错误: 导入证书时未把空密码存成 @\"\"，上游会把它当 nil 触发 JIT 检查。" >&2
   exit 1
 fi
+if grep -q 'SecPKCS12Import' "$ENGINE_SRC"; then
+  echo "致命错误: JIT-less 证书校验仍依赖 SecPKCS12Import，会拒绝 CodeSignKit 生成的无 MAC p12。" >&2
+  exit 1
+fi
+if ! grep -q 'storeJITLessCertificate' "$ENGINE_SRC" || ! grep -q 'setObject:p12Data forKey:kTNBKeyCertData' "$ENGINE_SRC"; then
+  echo "致命错误: JIT-less 证书未按原始 p12 字节保存，可能破坏已导入证书。" >&2
+  exit 1
+fi
+if ! grep -q 'TNBCertificateImport.validate' Sources/Container/JITLessCertificateView.swift || \
+   ! grep -q 'TNBCertificateImport.validate' Sources/Container/BootstrapCenterView.swift; then
+  echo "致命错误: 证书导入入口缺少统一 p12 校验。" >&2
+  exit 1
+fi
 if ! grep -q 'TNBLastGuestLaunchError' "$ENGINE_SRC"; then
   echo "致命错误: guest 启动失败原因未透传到 UI，会退化为「点 App 无提示回落主界面」。" >&2
   exit 1
 fi
 echo "  JIT-less 签名链路校验通过（ZSign.dylib + 证书导入 + 无密码支持 + 错误透传 + UI 均在）"
+
+# Husk 翻译层（安卓 APK 运行引擎）构建期铁证
+echo "==> 校验 Husk 翻译层（APK 运行引擎）"
+if [ ! -d "$APP/Frameworks/HuskyEngine.framework" ]; then
+  echo "致命错误: 包内缺少 Frameworks/HuskyEngine.framework！翻译层未编入。请检查 project.yml 的 HuskyEngine target。" >&2
+  exit 1
+fi
+HUSKY_BIN="$(find "$APP/Frameworks/HuskyEngine.framework" -maxdepth 1 -type f \( -name HuskyEngine -o -name Husky \) -print -quit)"
+if [ -z "$HUSKY_BIN" ] || [ ! -x "$HUSKY_BIN" ] || ! file "$HUSKY_BIN" | grep -q 'Mach-O'; then
+  echo "致命错误: HuskyEngine.framework 缺少可执行的 Mach-O 二进制，翻译层无法运行。" >&2
+  exit 1
+fi
+if ! find "$APP" -name 'libANGLE-shared.dylib' | grep -q .; then
+  echo "致命错误: 包内缺少 libANGLE-shared.dylib！游戏渲染会失败。检查 project.yml 资源段。" >&2
+  exit 1
+fi
+if ! find "$APP" -name 'cacert.pem' | grep -q .; then
+  echo "警告: 包内缺少 cacert.pem，游戏的 HTTPS 证书校验可能失败。"
+fi
+# 加号菜单 APK 入口（源码级校验，Swift 字符串编译后会被拆分，字节流搜不到）
+# 入口在「树🌲应用」Tab 的 ContainerRootView 加号里（不在侧载页 AppsViewController）。
+CONTAINER_SRC="Sources/Container/ContainerRootView.swift"
+for needle in 'showAPK' '安装安卓 APK' 'HuskyAPKView()' 'confirmationDialog'; do
+  if ! grep -q "$needle" "$CONTAINER_SRC"; then
+    echo "致命错误: 树🌲应用 加号缺少 APK 入口（${needle}）。检查 ContainerRootView.swift。" >&2
+    exit 1
+  fi
+done
+if ! grep -q 'org.android.package-archive' project.yml; then
+  echo "致命错误: project.yml 未声明 .apk 文档类型，文件选择器选不了 APK。" >&2
+  exit 1
+fi
+# JIT-less AOT 链路：bridge 必须暴露转换 API，Swift 必须在 launch 前调用，
+# 否则 APK 里的 .so 无法转成签名 dylib，游戏会全部卡在加载原生库（黑屏）。
+if ! grep -q 'prepareAOTForAPKs' vendor/husk/bridge/HuskyEngine.m; then
+  echo "致命错误: HuskyEngine.m 缺少 prepareAOTForAPKs（JIT-less AOT 转换未接）。" >&2
+  exit 1
+fi
+if ! grep -q 'husk_codesign_chain_from_executable' vendor/husk/bridge/HuskyEngine.m; then
+  echo "致命错误: HuskyEngine.m 未提取 App 证书链，签名 dylib 不会被 iOS 信任。" >&2
+  exit 1
+fi
+if ! grep -q 'prepareAOT(apkPaths:' Sources/Container/HuskyGameView.swift; then
+  echo "致命错误: HuskyGameView 未在 launch 前调用 AOT 转换。" >&2
+  exit 1
+fi
+echo "  Husk 翻译层校验通过（framework + ANGLE + 证书 + 加号入口 + AOT 转换 + APK 文档类型）"
+
+echo "==> [1.9/4] 校验全 App 玻璃与时间戳版本号"
+if ! grep -q 'backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterial)' Sources/Container/GlassChrome.swift; then
+  echo "致命错误: GlassChrome.swift 未使用系统 backgroundEffect 毛玻璃（v1 插子视图会穿模）。" >&2
+  exit 1
+fi
+if grep -q 'tnbGlassNavLayout\|insertSubview(blur' Sources/Container/GlassChrome.swift; then
+  echo "致命错误: GlassChrome.swift 仍含 swizzler/insertSubview 穿模实现。" >&2
+  exit 1
+fi
+if ! grep -q 'GlassChrome.install()' upstream/openSSS/AltStore/main.swift; then
+  echo "致命错误: main.swift 未安装 GlassChrome，导航栏/Tab 栏玻璃不会生效。" >&2
+  exit 1
+fi
+# 注意：不能 `strings | grep -q`。二进制大时 grep -q 命中即退出会让 strings
+# 收到 SIGPIPE（"failed to flush output"），在 pipefail 下被误判为校验失败。
+TNB_STRINGS=$(mktemp)
+strings "$APP/$MAIN_EXE" > "$TNB_STRINGS" 2>/dev/null || true
+if ! grep -q 'TNB_GLASS_APPEARANCE_V2' "$TNB_STRINGS"; then
+  echo "致命错误: 主二进制缺少 TNB_GLASS_APPEARANCE_V2，v2 玻璃实现未编入。" >&2
+  rm -f "$TNB_STRINGS"
+  exit 1
+fi
+rm -f "$TNB_STRINGS"
+SHORT_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist" 2>/dev/null || true)
+BUILD_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist" 2>/dev/null || true)
+if ! echo "$SHORT_VER" | grep -Eq '^1\.0\.[0-9]{6}$'; then
+  echo "致命错误: CFBundleShortVersionString=[$SHORT_VER] 不是 1.0.YYMMDD 时间戳格式。" >&2
+  exit 1
+fi
+if ! echo "$BUILD_VER" | grep -Eq '^[0-9]{12}$'; then
+  echo "致命错误: CFBundleVersion=[$BUILD_VER] 不是 YYYYMMDDHHMM 时间戳格式。" >&2
+  exit 1
+fi
+echo "  全 App 玻璃 + 时间戳版本号校验通过（${SHORT_VER} / ${BUILD_VER}）"
+OUT="build/TreeNB-${BUILD_VER}-unsigned.ipa"
+
+# ★ B1w 硬校验：多 Apple ID 保险库必须完整进包（新源码 + 三处注入）
+VAULT_SRC="Sources/Container/TNBAccountVault.swift"
+VAULT_VIEW="Sources/Container/TNAccountVaultView.swift"
+[ -f "$VAULT_SRC" ] && [ -f "$VAULT_VIEW" ] || {
+  echo "致命错误: 多 Apple ID 保险库源码缺失。" >&2; exit 1
+}
+grep -q 'showAccountVault' "$ROOT_VIEW" || {
+  echo "致命错误: 顶栏二级菜单缺少 Apple ID 保险库入口。" >&2; exit 1
+}
+for f in upstream/openSSS/AltStore/Core/Components/Keychain.swift \
+         upstream/openSSS/SideStore/Utils/importexport/ImportExport.swift \
+         upstream/openSSS/AltStore/Shell/AppleIDsViewController.swift; do
+  grep -q 'TreeNB\[B1w\]' "$f" || {
+    echo "致命错误: 多账号保险库补丁未注入 ${f}。" >&2; exit 1
+  }
+done
+grep -q 'TreeNB\[B1w2\]' upstream/openSSS/AltStore/Shell/AppleIDsViewController.swift || {
+  echo "致命错误: 普通 Apple ID 登录成功后未自动收编进保险库。" >&2; exit 1;
+}
+grep -q 'var certificates: \[TNBCertificateRecord\]?' "$VAULT_SRC" || {
+  echo "致命错误: 保险库缺少按团队隔离的证书存储。" >&2; exit 1;
+}
+grep -q 'case missingCredentials' "$VAULT_SRC" || {
+  echo "致命错误: 保险库缺少无凭据账号保护，切换会写入半成品状态。" >&2; exit 1;
+}
+B1U2_KEYCHAIN="upstream/openSSS/AltStore/Core/Components/Keychain.swift"
+B1U2_MANAGER="upstream/openSSS/SideStore/Core/Certificates/CertificateManager.swift"
+B1U2_VM="upstream/openSSS/SideStore/Views/Settings/Advanced/Certificates/CertificatesViewModel.swift"
+B1U2_ROW="upstream/openSSS/SideStore/Views/Settings/Advanced/Certificates/CertificateRowView.swift"
+B1U2_ACTIVE="upstream/openSSS/SideStore/Views/Settings/Advanced/Certificates/ActiveCertSectionView.swift"
+B1U2_LIST="upstream/openSSS/SideStore/Views/Settings/Advanced/Certificates/CertificatesListView.swift"
+B1U2_IMPORT="upstream/openSSS/SideStore/Utils/importexport/ImportExport.swift"
+B1U2_APPLEIDS="upstream/openSSS/AltStore/Shell/AppleIDsViewController.swift"
+for f in "$B1U2_KEYCHAIN" "$B1U2_MANAGER" "$B1U2_VM" "$B1U2_ROW" \
+         "$B1U2_ACTIVE" "$B1U2_LIST" "$B1U2_IMPORT" "$B1U2_APPLEIDS"; do
+  grep -q 'TreeNB\[B1u2\]' "$f" || {
+    echo "致命错误: 多证书切换补丁未写入 ${f}。" >&2; exit 1;
+  }
+done
+grep -q 'Label("使用此证书签名", systemImage: "checkmark.seal")' "$B1U2_ROW" || {
+  echo "致命错误: 证书列表缺少可见切换按钮。" >&2; exit 1;
+}
+grep -q 'activateStoredCertificate(serialNumber:' "$B1U2_MANAGER" || {
+  echo "致命错误: 证书切换未使用原始 p12 激活入口。" >&2; exit 1;
+}
+grep -q 'importP12Certificate' "$B1U2_MANAGER" || {
+  echo "致命错误: 首次 p12 导入未保留原始字节与密码。" >&2; exit 1;
+}
+grep -q 'preserveExistingP12: Bool = true' "$B1U2_MANAGER" || {
+  echo "致命错误: 证书刷新仍可能重新导出并覆盖原始 p12。" >&2; exit 1;
+}
+grep -q 'replaceExistingP12: Bool = false' "$B1U2_MANAGER" || {
+  echo "致命错误: 远程公钥刷新可能覆盖本地私钥。" >&2; exit 1;
+}
+grep -q 'importedCertPassword_' "$B1U2_KEYCHAIN" || {
+  echo "致命错误: 每张证书缺少独立密码存储。" >&2; exit 1;
+}
+if grep -q 'saveLocalCertificate(altCert)' "$B1U2_VM"; then
+  echo "致命错误: 证书页仍有重新导出 p12 的导入路径。" >&2; exit 1;
+fi
+if [ "$(grep -c 'importP12Certificate(certData' "$B1U2_VM")" -ne 3 ]; then
+  echo "致命错误: 三种 p12 导入密码路径未全部原样保存。" >&2; exit 1;
+fi
+if [ "$(grep -c '可在下方证书列表点「使用此证书签名」切换' "$B1U2_ACTIVE")" -ne 1 ]; then
+  echo "致命错误: 当前证书切换说明重复或缺失。" >&2; exit 1;
+fi
+if grep -q 'setActiveCertificate(altCert)' "$B1U2_IMPORT"; then
+  echo "致命错误: 账号备份恢复仍会重新导出证书。" >&2; exit 1;
+fi
+grep -q 'activateStoredCertificate(serialNumber: best.certificate.serialNumber)' "$B1U2_APPLEIDS" || {
+  echo "致命错误: Apple ID 团队匹配未原样激活证书。" >&2; exit 1;
+}
+IDVG_SRC="upstream/openSSS/Dependencies/minimuxer/DeviceGateway/idevice/IdeviceGateway.swift"
+grep -q 'TreeNB\[B1p\]' "$IDVG_SRC" || {
+  echo "致命错误: RemoteRP 持久身份补丁未写入。" >&2; exit 1;
+}
+grep -q 'pairable_host_prepare_with_file' "$IDVG_SRC" || {
+  echo "致命错误: Swift 配对路径未调用持久身份 FFI。" >&2; exit 1;
+}
+grep -q 'TreeNB_Host_Identity.plist' "$IDVG_SRC" || {
+  echo "致命错误: RemoteRP 缺少稳定主机身份文件。" >&2; exit 1;
+}
+grep -q 'txtRecords\["identifier"\] == identifier' "$IDVG_SRC" || {
+  echo "致命错误: 配对服务 identifier 一致性校验缺失。" >&2; exit 1;
+}
+PAIR_MGMT_SRC="upstream/openSSS/SideStore/Views/Settings/Advanced/PairingFile/PairingFileManagementView.swift"
+grep -q 'TreeNB\[B1p\]' "$PAIR_MGMT_SRC" || {
+  echo "致命错误: 本地删除与系统取消配对的说明缺失。" >&2; exit 1;
+}
+grep -q 'private let gatewayFFIQueue' "$IDVG_SRC" || {
+  echo "致命错误: Minimuxer FFI 串行化补丁未写入，重签仍可能并发释放 AFC 句柄。" >&2; exit 1;
+}
+if grep -q 'try await withFFIDispatch {' "$IDVG_SRC"; then
+  echo "致命错误: IdeviceGateway 仍有绕过串行队列的 FFI 调用。" >&2; exit 1
+fi
+if grep -q '^        defer { idevice_pairing_file_free(tempPairingFile) }' "$IDVG_SRC"; then
+  echo "致命错误: pairing file 所有权释放路径错误，可能导致双重释放。" >&2; exit 1
+fi
+if [ "$(grep -c 'idevice_pairing_file_free(tempPairingFile)' "$IDVG_SRC")" -ne 2 ]; then
+  echo "致命错误: TCP provider 创建失败时的 pairing file 释放路径不完整。" >&2; exit 1
+fi
+grep -q 'parseCertificate(derData: der)' "$VAULT_SRC" || {
+  echo "致命错误: 证书团队识别仍使用 DER 明文匹配，OU 解析修复未进包。" >&2; exit 1
+}
+if grep -q 'NSRegularExpression(pattern: "OU=' "$VAULT_SRC"; then
+  echo "致命错误: 保险库仍在 DER 中搜索明文 OU=，正常 p12 会识别失败。" >&2; exit 1
+fi
+grep -q 'guard let storedCertificate else { throw TNVaultError.missingCertificate }' "$VAULT_SRC" || {
+  echo "致命错误: 切换账号缺少证书前置保护，仍可能清空当前证书。" >&2; exit 1
+}
+MM_PKG_SRC="upstream/openSSS/Dependencies/minimuxer/Package.swift"
+MM_API_SRC="upstream/openSSS/Dependencies/minimuxer/Sources/MinimuxerApi.swift"
+if grep -q 'LibimobiledeviceGateway' "$MM_PKG_SRC"; then
+  echo "致命错误: Minimuxer 仍链接 C gateway，misagent ABI 冲突会复现。" >&2; exit 1
+fi
+if grep -q 'import LibimobiledeviceGateway' "$MM_API_SRC"; then
+  echo "致命错误: MinimuxerApi 仍导入 C gateway。" >&2; exit 1
+fi
+grep -q '\.product(name: "OpenSSL", package: "RemotePairingKit")' "$MM_PKG_SRC" || {
+  echo "致命错误: Minimuxer 缺少直接 OpenSSL 依赖，ZSign 会找不到 openssl/ocsp.h。" >&2; exit 1
+}
+python3 - "$IDVG_SRC" <<'PYB1ERRVERIFY'
+import re
+import sys
+
+source = open(sys.argv[1], encoding='utf-8').read()
+business, marker, helper = source.partition('// ===== TreeNB[B1err]')
+if not marker:
+    raise SystemExit('致命错误: IdeviceFfiError 入口指针防护未写入。')
+dereference = r'\b([A-Za-z_][A-Za-z0-9_]*Err|\berr)\.pointee\b'
+if re.search(dereference, business):
+    raise SystemExit('致命错误: IdeviceGateway 仍有未保护的错误结构体解引用。')
+if re.search(r'\b[A-Za-z_][A-Za-z0-9_]*Err\.pointee\b', helper):
+    raise SystemExit('致命错误: B1err 安全读取器自身结构不完整。')
+if helper.count('err.pointee') != 3 or 'guard let err, tnbPtrOK(err)' not in helper:
+    raise SystemExit('致命错误: B1err 安全读取器缺少完整指针门禁。')
+if 'let sub_code: Int32' not in helper or 'let message: UnsafePointer<CChar>?' not in helper:
+    raise SystemExit('致命错误: B1err 快照字段与 IdeviceFfiError ABI 不一致。')
+PYB1ERRVERIFY
+TNB_FFI_STRINGS=$(mktemp)
+strings "$APP/$MAIN_EXE" > "$TNB_FFI_STRINGS" 2>/dev/null || true
+if ! grep -q 'com.treenb.idevice.ffi' "$TNB_FFI_STRINGS"; then
+  rm -f "$TNB_FFI_STRINGS"
+  echo "致命错误: 主二进制缺少 B1t 串行 FFI 队列标记，补丁没有真正编入。" >&2; exit 1
+fi
+for marker in 'TNB_FFI_GUARD_B1ERR' 'guest-launch.log' 'sideload.log' 'TreeNB.OperationError' 'sideload.' 'zhuxiandong@gmail.com' 'code signature invalid'; do
+  grep -q "$marker" "$TNB_FFI_STRINGS" || {
+    rm -f "$TNB_FFI_STRINGS"
+    echo "致命错误: 主二进制缺少诊断/修复标记 ${marker}。" >&2; exit 1
+  }
+done
+rm -f "$TNB_FFI_STRINGS"
+grep -q 'TreeNB\[B1x\]' "upstream/openSSS/AltStore/Authentication/ResignAltStoreViewController.swift" || {
+  echo "致命错误: 重签安装终止提示未中文化（B1x）。" >&2; exit 1
+}
+for f in upstream/openSSS/SideStore/Core/BackgroundServices/BackgroundAudioService.swift \
+         upstream/openSSS/SideStore/Core/BackgroundServices/BackgroundLocationService.swift \
+         upstream/openSSS/SideStore/Core/BackgroundServices/BackgroundService.swift; do
+  grep -q 'TreeNB\[B1y\]' "$f" || {
+    echo "致命错误: 启动期 CoreLocation 防闪退补丁未写入 ${f}。" >&2; exit 1
+  }
+done
+if [ -f "build/idevice-src/idevice/src/services/afc/packet.rs" ]; then
+  grep -q 'TreeNB\[B1z\]' "build/idevice-src/idevice/src/services/afc/packet.rs" || {
+    echo "致命错误: AFC MakeDir realloc 防闪退补丁未写入（B1z）。" >&2; exit 1
+  }
+else
+  echo "警告: 找不到 build/idevice-src/.../packet.rs，跳过 B1z 校验" >&2
+fi
+DIAG_SRC="Sources/Container/TNBErrorGuideView.swift"
+[ -f "$DIAG_SRC" ] || {
+  echo "致命错误: 内置错误对照与反馈页面缺失。" >&2; exit 1
+}
+grep -q 'showDiagnostics' "$ROOT_VIEW" || {
+  echo "致命错误: 容器菜单缺少错误对照与日志入口。" >&2; exit 1
+}
+for marker in 'recordGuestDiagnostic' 'recordSideloadDiagnostic' 'recordGuestError' 'recordSideloadError' 'clearGuestLog' 'clearSideloadLog' 'zhuxiandong@gmail.com'; do
+  grep -q "$marker" "$ENGINE_SRC" "$DIAG_SRC" || {
+    echo "致命错误: guest 独立日志/反馈链路缺少 ${marker}。" >&2; exit 1
+  }
+done
+LOGGED_ERROR_SRC="upstream/openSSS/AltStore/Core/Model/LoggedError.swift"
+grep -q 'TreeNB\[B1diag\]' "$LOGGED_ERROR_SRC" || {
+  echo "致命错误: 侧载管线最终错误未接入独立日志。" >&2; exit 1
+}
+grep -q 'LCEngineEntry.recordSideloadDiagnostic' "$LOGGED_ERROR_SRC" || {
+  echo "致命错误: 侧载独立错误日志调用缺失。" >&2; exit 1
+}
+if grep -q 'LCEngineEntry.recordGuestDiagnostic' "$LOGGED_ERROR_SRC"; then
+  echo "致命错误: 侧载错误仍写入 guest 日志。" >&2; exit 1
+fi
+echo "  多 Apple ID 保险库（B1w/B1w2）、多证书原样切换（B1u2）、安装提示（B1x）、启动保活（B1y）、FFI 生命周期（B1t/B1err）、AFC（B1z）、侧载与 guest 错误对照及反馈校验通过"
+
+# ★ B1j 硬校验（2026-11-27 闪退根因）：启动期强制设备往返必须已移除，
+# 否则 LocalDevVPN 开着时 fetchUDID(forceLive:true) 触发 minimuxer FFI
+# strlen(NULL) → SIGSEGV（真机 .ips 09:05 已确认）。
+BOOTMGR_SRC="upstream/openSSS/SideStore/AppBootManager.swift"
+if [ -f "$BOOTMGR_SRC" ]; then
+  if ! grep -q 'TreeNB\[B1j\]' "$BOOTMGR_SRC"; then
+    echo "致命错误: AppBootManager 未打 B1j 补丁（启动期强制设备往返未移除，VPN 开着会闪退）。" >&2
+    exit 1
+  fi
+  if grep -q 'fetchUDID(forceLive: true)' "$BOOTMGR_SRC"; then
+    echo "致命错误: AppBootManager 仍残留启动期 fetchUDID(forceLive: true)。" >&2
+    exit 1
+  fi
+  echo "  B1j 启动期防闪退校验通过（无强制设备往返）"
+else
+  echo "警告: 找不到 ${BOOTMGR_SRC}，跳过 B1j 校验" >&2
+fi
 
 echo "==> [2/4] 移除签名残留（无签名包）"
 find "$APP" -type d -name "_CodeSignature" -exec rm -rf {} + 2>/dev/null || true
@@ -514,5 +826,6 @@ fi
 
 echo "==> [4/4] 打包 IPA"
 (cd build && zip -qr "$(basename "$OUT")" Payload -x "._*" -x ".DS_Store" -x "__MACOSX")
+touch -t "${BUILD_VER:0:4}${BUILD_VER:4:2}${BUILD_VER:6:2}${BUILD_VER:8:2}${BUILD_VER:10:2}.00" "$OUT"
 
 echo "完成: $OUT"

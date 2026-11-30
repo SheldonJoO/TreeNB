@@ -50,7 +50,7 @@ public final class ProbeReport: ObservableObject {
             self.finishedAt = nil
         }
     }
-    public var allPassed: Bool { !results.isEmpty && results.allSatisfy { $0.passed } }
+    public var allPassed: Bool { results.count >= 4 && results.allSatisfy { $0.passed } }
     public var text: String {
         var lines = ["===== TreeNB Spike 自检报告 =====",
                      "时间: \(finishedAt.map { "\($0)" } ?? "未完成")"]
@@ -63,10 +63,13 @@ public final class ProbeReport: ObservableObject {
 // MARK: - 探针
 
 public enum EngineSpikeProbe {
+    private static var guestExitObserver: NSObjectProtocol?
 
     /// Q1：主壳是否正常（Tab 数应为 4）
     public static func probeHostShell() {
-        let tabs = UIApplication.shared.windows.first?.rootViewController as? UITabBarController
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let tabs = scenes.first { $0.activationState == .foregroundActive }?.windows.first(where: { $0.isKeyWindow })?
+            .rootViewController as? UITabBarController
         let count = tabs?.viewControllers?.count ?? -1
         let detail = "Tab 数 = \(count)（期望 4：Apps/定位/容器/我的）"
         ProbeReport.shared.add(question: "Q1 主壳能起来", detail: detail, passed: count == 4)
@@ -112,10 +115,14 @@ public enum EngineSpikeProbe {
             err = error as NSError
         }
         if ok {
-            ProbeReport.shared.add(question: "Q3 guest 启动", detail: "已交给 guest，返回后确认闭环", passed: true)
-            // guest 退出通知到达后追加"返回"结果
-            NotificationCenter.default.addObserver(
+            ProbeReport.shared.add(question: "Q3 guest 启动", detail: "已发起启动；仍需收到返回通知", passed: true)
+            if let guestExitObserver {
+                NotificationCenter.default.removeObserver(guestExitObserver)
+            }
+            guestExitObserver = NotificationCenter.default.addObserver(
                 forName: Notification.Name("TNBGuestDidExitNotification"), object: nil, queue: .main) { _ in
+                if let guestExitObserver { NotificationCenter.default.removeObserver(guestExitObserver) }
+                guestExitObserver = nil
                 ProbeReport.shared.add(question: "Q3 guest 返回", detail: "收到返回通知，往返闭环成立", passed: true)
                 log("Q3 guest 返回通知 ✅")
             }
@@ -148,7 +155,7 @@ public struct SpikeResultView: View {
     public init() {}
 
     public var body: some View {
-        SpikeAdaptiveNavigation {
+        AdaptiveNavigation {
             List {
                 Section {
                     ForEach(report.results) { r in
@@ -194,26 +201,6 @@ public struct SpikeResultView: View {
                 SwiftUI.Button("好", role: .cancel) {}
             }
             .onAppear { if report.results.isEmpty { EngineSpikeProbe.runSafeProbes() } }
-        }
-    }
-}
-
-// MARK: - iOS 15 兼容导航容器
-
-private struct SpikeAdaptiveNavigation<Content: View>: View {
-    let content: Content
-
-    init(@ViewBuilder content: () -> Content) {
-        self.content = content()
-    }
-
-    var body: some View {
-        Group {
-            if #available(iOS 16.0, *) {
-                NavigationStack { content }
-            } else {
-                NavigationView { content }
-            }
         }
     }
 }

@@ -4,7 +4,7 @@
 # 背景：SideStore/idevice 官方 release 的 ios-arm64/libidevice_ffi.a 未编
 # location_simulation feature（nm 实测四个定位符号全缺）。上游 openSSS 的
 # DeviceGateway/Package.swift 注释明确写了：正确做法是用本地自编译、开了该
-# feature 的 xcframework。本脚本在 CI（macos-15-intel / Xcode 16.4）与本地
+# feature 的 xcframework。本脚本在 CI（macos-26 / Xcode 26）与本地
 # 通用地把 SideStore fork 固定到 PIN commit，只编 iOS device arm64 slice，
 # 打包成单 slice xcframework 落地到 openSSS 的 local/ 路径（A6 用本地 path
 # 引用，不需要 checksum，也不会被 SPM 当成缺失的 binary artifact）。
@@ -32,8 +32,10 @@ command -v xcodebuild >/dev/null 2>&1 || die "xcodebuild 缺失"
 
 # 幂等：已编出带符号的产物就跳过整段（本地反复 prepare 不重复编译）
 LIB_READY="$OUT_DIR/IDevice.xcframework/ios-arm64/libidevice_ffi.a"
-if [ -f "$LIB_READY" ] && [ "$(nm -gU "$LIB_READY" 2>/dev/null | grep -c '_location_simulation_new')" -gt 0 ]; then
-  ok "IDevice.xcframework 已存在且带 location_simulation 符号，跳过编译"
+if [ -f "$LIB_READY" ] \
+  && [ "$(nm -gU "$LIB_READY" 2>/dev/null | grep -c '_location_simulation_new')" -gt 0 ] \
+  && [ "$(nm -gU "$LIB_READY" 2>/dev/null | grep -c '_pairable_host_prepare_with_file$')" -gt 0 ]; then
+  ok "IDevice.xcframework 已带 location_simulation 与 B1p 持久身份符号，跳过编译"
   exit 0
 fi
 
@@ -55,6 +57,50 @@ if [ ! -f "$SRC/ffi/Cargo.toml" ]; then
 fi
 grep -q 'location_simulation = \["idevice/location_simulation"\]' "$SRC/ffi/Cargo.toml" \
   || die "源码缺少 location_simulation feature（PIN 漂移？）"
+
+# ---- 1b. B1z: 修 AFC MakeDir 路径上的 realloc 堆损坏 ----
+# 真机 21:45 .ips（build 202611272119）符号化：
+#   IdeviceGateway.syncsendIpaAfc → afc_make_directory → _realloc →
+#   ___BUG_IN_CLIENT_OF_LIBMALLOC_POINTER_BEING_FREED_WAS_NOT_ALLOCATED → SIGABRT。
+# AfcPacket::serialize 用 Vec::new() 逐段 extend，MakeDir 的 40B 头 + 路径
+# 必然触发一次 realloc；改成精确容量预分配，绕开这条崩溃路径。
+python3 - "$SRC/idevice/src/services/afc/packet.rs" <<'PYB1Z'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+if 'TreeNB[B1z]' not in s:
+    old = '''    pub fn serialize(&self) -> Vec<u8> {
+        let mut res = Vec::new();
+
+        res.extend_from_slice(&self.header.serialize());
+        res.extend_from_slice(&self.header_payload);
+        res.extend_from_slice(&self.payload);
+
+        res
+    }'''
+    new = '''    pub fn serialize(&self) -> Vec<u8> {
+        // TreeNB[B1z]: 精确容量预分配，避免 AFC MakeDir 路径上的 realloc 崩溃。
+        let capacity = AfcPacketHeader::LEN as usize
+            + self.header_payload.len()
+            + self.payload.len();
+        let mut res = Vec::with_capacity(capacity);
+        res.extend_from_slice(&self.header.serialize());
+        res.extend_from_slice(&self.header_payload);
+        res.extend_from_slice(&self.payload);
+        res
+    }'''
+    if old not in s:
+        raise SystemExit('FATAL[B1z]: AfcPacket::serialize 锚点缺失')
+    open(p, 'w', encoding='utf-8').write(s.replace(old, new, 1))
+    print('  B1z patched: AfcPacket::serialize prealloc')
+PYB1Z
+grep -q 'TreeNB\[B1z\]' "$SRC/idevice/src/services/afc/packet.rs" \
+  || die "B1z 补丁未写入 $SRC/idevice/src/services/afc/packet.rs"
+
+# ---- 1c. B1p: RemoteRP 配对身份跨重配持久化 ----
+python3 "$ROOT/scripts/patch_idevice_identity.py" "$SRC"
+grep -q 'TreeNB\[B1p\]' "$SRC/ffi/src/pairing_host.rs" \
+  || die "B1p 补丁未写入 $SRC/ffi/src/pairing_host.rs"
 
 # ---- 2. 只编 iOS device arm64，default features + location_simulation ----
 # default 已含 dvt / tunnel_tcp_stack / remote_pairing（IdeviceGateway.swift 需要的
@@ -93,11 +139,11 @@ LIB="$SRC/swift/IDevice.xcframework/ios-arm64/libidevice_ffi.a"
 [ -f "$LIB" ] || die "xcframework 缺 ios-arm64 slice"
 for sym in location_simulation_new location_simulation_set \
            location_simulation_clear location_simulation_free \
-           tunnel_create_rppairing_with_options; do
+           tunnel_create_rppairing_with_options pairable_host_prepare_with_file; do
   [ "$(nm -gU "$LIB" 2>/dev/null | grep -c "_${sym}$")" -gt 0 ] \
-    || die "编译产物缺符号 _${sym}（location_simulation feature 未生效？）"
+    || die "编译产物缺符号 _${sym}（required feature 或 B1p 补丁未生效）"
 done
-ok "五个关键符号全部就位（4×location_simulation + tunnel_create_rppairing_with_options）"
+ok "六个关键符号全部就位（4×location_simulation + tunnel + B1p 持久身份）"
 
 # ---- 6. 落地到 openSSS/local/（A6 的 path 指向这里）----
 mkdir -p "$OUT_DIR"

@@ -33,6 +33,8 @@ public final class TNBDeepLinkRouter {
     public static let switchToContainerTab = Notification.Name("TNBSwitchToContainerTab")
     public static let launchGuest = Notification.Name("TNBDeepLinkLaunchGuest")
     public static let importApp = Notification.Name("TNBDeepLinkImportApp")
+    /// 一键自举中心收到配对文件/证书后的 UI 刷新通知
+    public static let bootstrapDidImport = Notification.Name("TNBootstrapDidImport")
 
     /// 返回是否由 TreeNB 处理了这个 URL
     @discardableResult
@@ -44,11 +46,12 @@ public final class TNBDeepLinkRouter {
 
         let host = url.host?.lowercased() ?? ""
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        // URLQueryItem.value 是 String?；过滤掉没有值的项，得到 [String: String]。
-        let query: [String: String] = Dictionary(uniqueKeysWithValues: items.compactMap { item in
-            guard let value = item.value else { return nil }
-            return (item.name, value)
-        })
+        var query: [String: String] = [:]
+        for item in items {
+            guard let value = item.value, !value.isEmpty,
+                  query[item.name]?.isEmpty != false else { continue }
+            query[item.name] = value
+        }
 
         switch host {
         case "widget-kick":
@@ -65,6 +68,7 @@ public final class TNBDeepLinkRouter {
                                               classicMode: 0)
                     return true
                 } catch {
+                    LCEngineEntry.recordGuestError(error, stage: "router.widget_launch")
                     UserDefaults.standard.set(error.localizedDescription,
                                               forKey: "TNBLastGuestLaunchError")
                 }
@@ -76,8 +80,8 @@ public final class TNBDeepLinkRouter {
             guard let bundle = query["bundle-name"], !bundle.isEmpty else { return false }
             let container = query["container-folder-name"]
             let launchURL = query["url"]
-            NSLog("[TreeNB] 小组件深链启动 guest: %@ container=%@ url=%@",
-                  bundle, container ?? "(默认)", launchURL ?? "(无)")
+            NSLog("[TreeNB] 小组件深链启动 guest: %@ container=%@ hasURL=%@",
+                  bundle, container ?? "(默认)", launchURL == nil ? "NO" : "YES")
             // 直接调引擎启动（写 selected + 重启进程），不依赖 UI 观察者。
             // 成功时本进程随即被 SIGKILL，由 main.swift 冷启动接管进 guest。
             let engine = LCEngineEntry.shared()
@@ -93,9 +97,10 @@ public final class TNBDeepLinkRouter {
                 err = error as NSError
             }
             if !ok {
+                let failure = err?.localizedDescription ?? "小组件启动应用失败，请打开树应用容器页重试"
+                if let err { LCEngineEntry.recordGuestError(err, stage: "router.deeplink_launch") }
                 // 启动失败原因透传到容器页展示，别静默停在这里。
-                UserDefaults.standard.set(
-                    err?.localizedDescription ?? "小组件启动应用失败，请打开树应用容器页重试",
+                UserDefaults.standard.set(failure,
                     forKey: "TNBLastGuestLaunchError")
                 NSLog("[TreeNB] 小组件启动 guest 失败: %@", err?.localizedDescription ?? "未知")
             }
@@ -106,6 +111,37 @@ public final class TNBDeepLinkRouter {
         case "import-app", "import":
             NotificationCenter.default.post(name: Self.switchToContainerTab, object: nil)
             NotificationCenter.default.post(name: Self.importApp, object: nil)
+            return true
+
+        case "pairing-file":
+            // TreeNB 新发明：从 SideStore / 网页一键把配对文件递过来，
+            // 免去用户手动找文件、导入的麻烦（对应 siboot 的 pairingFile 深链）。
+            // 格式：openssai://pairing-file?data=<base64 pairing file>
+            guard let b64 = query["data"], b64.utf8.count <= 4 * 1024 * 1024,
+                  let raw = Data(base64Encoded: b64),
+                  let text = String(data: raw, encoding: .utf8),
+                  !text.isEmpty else {
+                NSLog("[TreeNB] pairing-file 深链数据无效")
+                return false
+            }
+            do {
+                let parsed = try PairingFileManager.shared.savePairingFile(contents: text)
+                PairingFileManager.shared.persistedActiveProtocol = parsed.mode
+                UserDefaults.standard.set("配对文件已从深链导入 ✅", forKey: "TNBootstrapLastResult")
+                NotificationCenter.default.post(name: Self.bootstrapDidImport, object: nil)
+                NSLog("[TreeNB] 配对文件深链导入成功 mode=%@", parsed.mode.rawValue)
+                return true
+            } catch {
+                UserDefaults.standard.set("配对文件导入失败：\(error.localizedDescription)",
+                                          forKey: "TNBootstrapLastResult")
+                NotificationCenter.default.post(name: Self.bootstrapDidImport, object: nil)
+                return false
+            }
+
+        case "bootstrap":
+            // openssai://bootstrap —— 直接打开一键自举中心
+            NotificationCenter.default.post(name: Self.switchToContainerTab, object: nil)
+            NotificationCenter.default.post(name: Self.bootstrapDidImport, object: "open")
             return true
 
         default:
