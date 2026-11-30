@@ -198,9 +198,12 @@ if ! grep -q 'TNBGuestLaunchIntentTS' "$ENGINE_SRC"; then
   echo "致命错误: 引擎缺少 TNBGuestLaunchIntentTS 新鲜度门，点小组件会进上次残留的 App。" >&2
   exit 1
 fi
-# 2) 容器页显示名读 Info.plist（中文应用名，不再是英文 bundle id）。
-if [ -f "$ROOT_VIEW" ] && ! grep -q 'CFBundleDisplayName' "$ROOT_VIEW"; then
-  echo "致命错误: ContainerRootView 未读 CFBundleDisplayName，容器 App 名称会显示英文 bundle id。" >&2
+# 2) 容器页显示名来自 guest Info.plist 的元数据快照，不再在视图层逐项读取。
+if ! grep -q 'CFBundleDisplayName' "$ENGINE_SRC" || \
+   ! grep -q '@"displayName": displayName' "$ENGINE_SRC" || \
+   ! grep -q 'model.visibleGuestApps' "$ROOT_VIEW" || \
+   ! grep -q 'Text(app.displayName)' "$ROOT_VIEW"; then
+  echo "致命错误: guest 中文显示名的元数据读取或列表绑定缺失，容器 App 名称会回退到英文 bundle id。" >&2
   exit 1
 fi
 # 3) widget 点击回退 Link 深链（App Intent 在侧载 widget 上点击无响应）。
