@@ -154,15 +154,17 @@ SideInstaller 的免电脑产品设计、TreeNB 自有 VPN 描述文件对 Local
 
 历史 1747、1158、1023、1307 构建仍保留在发行与安装页，便于对照和回退；它们不再是最新更新目标。
 
-### 下一版候选（已实施，待 Xcode 26 CI 与真机验收）
+### 下一版候选（Xcode 26 CI 已通过，待真机验收）
 
-- 候选构建号：`1.0.261130 / 202611302113`，主 App 与小组件一致；本机 Xcode 16.4 Release 编译通过，正式产物仍以 Xcode 26 CI 为准。
+- CI 构建号：`1.0.261130 / 202611302216`，主 App 与小组件一致；[Xcode 26 构建](https://github.com/SheldonJoO/TreeNB/actions/runs/46436122178) 的 unsigned Archive 与打包检查全部通过。
+- CI unsigned IPA：`TreeNB-202611302216-unsigned.ipa`，21,119,368 字节，SHA256 `86a6d8939bf31d2bda0b225a68cbe2503b806002ce41d3e1523a910dbb9fe292`。
+- CI 符号 UUID：主 App `99F46FED-BFB3-3C90-8A5F-24553C15E304`，小组件 `AE966549-C301-3C56-869D-3D510BE2DF1A`；由 Archive 二进制与 dSYM 一致性检查绑定。
 - Guest 元数据快照、搜索、收藏、排序与详情页。
 - 卸载默认保留数据；彻底删除二次确认，覆盖全部已知数据容器，并同步清理小组件选择。
 - 修正新 guest 数据骨架路径，与 LiveContainer 的 `Documents/Data/Application` 读取位置一致；统计和彻底删除同时识别旧路径。
 - IPA 安装前结构 / 架构 / 系统版本预检，9 个离线样本符合预期。
 - 微信等 guest 的无插件隔离实验入口与独立诊断记录。
-- 以上不改变 2115 的正式发行事实；候选包完成 Xcode 26 CI 后才填写真实构建号、SHA256 和真机结果。
+- 以上不改变当前正式更新清单；签名安装、微信正常/隔离模式 A/B、多证书切换、配对设备名与在线更新仍待真机验收。
 
 ---
 
