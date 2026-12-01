@@ -3,23 +3,23 @@
   "channel": "stable",
   "bundleIdentifier": "com.openssai.app",
   "displayName": "树应用",
-  "version": "1.4.10",
+  "version": "1.4.11",
   "systemVersion": "1.0.261201",
-  "build": "202612010959",
+  "build": "202612011055",
   "minimumOSVersion": "15.0",
-  "releasedAt": "2026-12-01T10:23:11+08:00",
+  "releasedAt": "2026-12-01T11:05:04+08:00",
   "mandatory": false,
   "installMode": "resign_and_install",
   "packageType": "unsigned_ipa",
-  "downloadUrl": "https://treenb.idoer.help/downloads/TreeNB-202612010959-unsigned.ipa",
-  "sha256": "09e23c15316cfc9731e7e17a97ef153a11e2bb40a4faf90be201b8c4bebcae1c",
-  "size": 21133600,
-  "releaseUrl": "https://github.com/SheldonJoO/TreeNB/releases/tag/v1.4.10",
+  "downloadUrl": "https://treenb.idoer.help/downloads/TreeNB-202612011055-unsigned.ipa",
+  "sha256": "8acd57cdf92d314bdfa432c6b4f33103a593276222d56dbcf28a2b0f426efd6b",
+  "size": 21133477,
+  "releaseUrl": "https://github.com/SheldonJoO/TreeNB/releases/tag/v1.4.11",
   "notes": [
+    "修复自更新重签时小组件扩展与主程序同名导致安装被拒",
+    "扩展包名严格锁定主 App 最终 ID 加原后缀，杜绝前缀失配",
     "小组件新增 iOS 27 整页模式，原生透黑效果",
     "树 App 图标统一为 60pt，与桌面图标尺寸一致",
-    "主 App 与小组件共享 Keychain，重签后数据通用",
-    "扩展 Bundle ID 跟随主 App，覆盖更新不会新增第二个树 App",
-    "修复 Xcode 26 下 WidgetFamily 与 Material 编译问题"
+    "主 App 与小组件共享 Keychain，重签后数据通用"
   ]
 }
