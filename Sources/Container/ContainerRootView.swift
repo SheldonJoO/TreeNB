@@ -512,7 +512,8 @@ struct GuestCompatibilityView: View {
     /// 的无插件隔离入口识别。仅做对症引导，不替用户改签名状态。
     private var isKnownWeChat: Bool {
         let b = bundleName.lowercased()
-        return b.contains("wechat") || b.contains("weixin") || b.contains("tencent")
+        // 只认微信本体，避免把 QQ 等其他腾讯应用误判成微信闪退。
+        return b.contains("wechat") || b.contains("weixin")
     }
 
     var body: some View {
