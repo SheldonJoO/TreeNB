@@ -230,6 +230,23 @@ private enum TNBErrorGuideContent {
                 "反馈时同时提供 TreeNB 版本、iPhone 型号、系统版本和 .ips。"
             ],
             note: "日志不记录密码、p12 内容、私钥和 Token；导出前仍应检查是否附带了无关个人信息。"
+        ),
+        TNBErrorGuideEntry(
+            id: "appex-bundle-id-prefix",
+            title: "安装失败：扩展包名与主程序重名",
+            signature: "Failed to set app extension placeholders for …\ndoes not match required prefix of … for parent\nMismatched bundle IDs",
+            keywords: "mismatched bundle ids app extension placeholders prefix ixerror appex 扩展 小组件 包名 前缀 更新未完成",
+            causes: [
+                "iOS 要求扩展（.appex）的包名必须是「主程序包名 + 点 + 后缀」。重签改名时若扩展丢了后缀，扩展就会和主程序同名，安装器直接拒绝整包。",
+                "常见触发点是安装时选了「保留应用扩展（使用主描述文件）」：主描述文件的 App ID 就是主程序自己，无法覆盖扩展。"
+            ],
+            steps: [
+                "重试更新/安装，在「应用包含扩展」对话框选「保留应用扩展（为每个扩展注册 App ID）」。",
+                "若提示 App ID 数量已满（9120），改选「移除应用扩展」再装，小组件暂时不可用但主程序正常。",
+                "先把手机上残留的半成品 App 删除，再重新发起更新，避免旧的扩展占位记录干扰。",
+                "新版重签链会在签名前派生扩展包名（主程序新包名 + 原后缀）并在安装前校验前缀；仍报同样错误时导出侧载日志反馈。"
+            ],
+            note: "这是改名逻辑问题，不是证书问题；不需要吊销或重新导入证书。"
         )
     ]
 }

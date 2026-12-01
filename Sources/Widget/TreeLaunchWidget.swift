@@ -83,6 +83,21 @@ struct TreeLaunchWidgetView: View {
     @Environment(\.widgetFamily) private var family
     let entry: TreeLaunchEntry
 
+    /// TreeNB[C6]: iOS 27「整页」family 的 rawValue。Xcode 26 的 WidgetKit SDK 里
+    /// 还没有 systemExtraLargePortrait 这个静态常量，但 WidgetFamily 是 RawRepresentable，
+    /// 用 rawValue 构造即可在旧 SDK 下编译、在 iOS 27 上被系统识别为 4×6 整页组件。
+    private static let extraPortraitRawValue = "systemExtraLargePortrait"
+
+    /// 整页磁贴的彩色序列，模仿快捷指令整页面板那种彩色圆角按钮观感。
+    private static let tileColors: [Color] = [
+        Color(red: 0.62, green: 0.71, blue: 0.61),  // 灰绿
+        .blue, .purple, .gray, .green, .orange, .teal, .indigo, .pink, .yellow
+    ]
+
+    private var isExtraPortrait: Bool {
+        family.rawValue == Self.extraPortraitRawValue
+    }
+
     var body: some View {
         Group {
             if entry.apps.isEmpty {
@@ -90,24 +105,24 @@ struct TreeLaunchWidgetView: View {
                     Image(systemName: "tree.fill").font(.title3).foregroundStyle(.green)
                     Text("树应用：暂无侧载应用").font(.caption2).multilineTextAlignment(.center)
                 }
+            } else if isExtraPortrait {
+                extraPortraitView
             } else {
                 switch family {
                 case .systemSmall:
-                    // 主屏图标是 60pt；2×2 布局用 60pt 与原生物理尺寸一致。
-                    // 行距收紧到 8pt：60 图标 + 2 spacing + 13 文字 ≈ 75pt/tile，
-                    // 2 行 + 8 = 158pt 正好塞满 small widget，避免底部文字被裁。
+                    // TreeNB[C6]: 图标统一 60pt（与主屏原生图标物理尺寸一致）。
+                    // 2 行 + 8 spacing = 158pt 塞满 small widget，避免底部文字被裁。
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 2), spacing: 8) {
                         ForEach(Array(entry.apps.prefix(4))) { AppTile(app: $0, iconSize: 60) }
                     }
                 case .systemMedium:
-                    // 4 列每列约 75pt；58pt 图标 + 2 spacing + 13 文字 ≈ 73pt/tile，
-                    // 2 行 + 8 = 154pt < 158pt，完整显示不裁切。
+                    // TreeNB[C6]: 58 → 60pt，全部尺寸与主屏图标一致。
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 8) {
-                        ForEach(Array(entry.apps.prefix(8))) { AppTile(app: $0, iconSize: 58) }
+                        ForEach(Array(entry.apps.prefix(8))) { AppTile(app: $0, iconSize: 60) }
                     }
                 case .systemLarge:
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 12) {
-                        ForEach(entry.apps) { AppTile(app: $0, iconSize: 58) }
+                        ForEach(entry.apps) { AppTile(app: $0, iconSize: 60) }
                     }
                 default:
                     if #available(iOS 16.0, *) {
@@ -148,7 +163,39 @@ struct TreeLaunchWidgetView: View {
                 }
             }
         }
-        .modifier(WidgetBackground())
+        .modifier(WidgetBackground(transparentBlack: isExtraPortrait))
+    }
+
+    /// TreeNB[C6]: iOS 27 整页（4×6）视图。4 列彩色圆角磁贴，铺满整页，
+    /// 图标 60pt 与主屏一致，背景由 WidgetBackground 走原生透黑磨砂。
+    private var extraPortraitView: some View {
+        LazyVGrid(
+            columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4),
+            spacing: 14
+        ) {
+            ForEach(Array(entry.apps.prefix(24).enumerated()), id: \.element.id) { idx, app in
+                LaunchLabel(app: app) {
+                    VStack(spacing: 6) {
+                        Group {
+                            if let img = app.image {
+                                Image(uiImage: img).resizable().scaledToFit()
+                            } else {
+                                Image(systemName: "app.fill").resizable().scaledToFit()
+                            }
+                        }
+                        .frame(width: 60, height: 60)
+                        .clipShape(RoundedRectangle(cornerRadius: 13.4))  // 60 × 22.37%
+                        Text(app.name)
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 100)
+                    .background(Self.tileColors[idx % Self.tileColors.count])
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -187,10 +234,28 @@ private struct AppTile: View {
 }
 
 private struct WidgetBackground: ViewModifier {
+    /// TreeNB[C6]: 整页 family 用原生透黑磨砂背景（模仿快捷指令整页面板），
+    /// 其余 family 保持系统默认背景。
+    var transparentBlack: Bool = false
+
     func body(content: Content) -> some View {
         if #available(iOS 17.0, *) {
-            content.containerBackground(for: .widget) { Color(.systemBackground) }
-        } else { content }
+            content.containerBackground(for: .widget) {
+                if transparentBlack {
+                    ZStack {
+                        Color.black.opacity(0.72)
+                        Material.ultraThinMaterial
+                    }
+                } else {
+                    Color(.systemBackground)
+                }
+            }
+        } else {
+            // iOS 15/16 没有整页 family，透黑分支用普通 background 兜底。
+            content.background(
+                transparentBlack ? AnyView(Color.black.opacity(0.72)) : AnyView(EmptyView())
+            )
+        }
     }
 }
 
@@ -202,6 +267,13 @@ struct TreeLaunchWidget: Widget {
         var families: [WidgetFamily] = [.systemSmall, .systemMedium, .systemLarge]
         if #available(iOS 16.0, *) {
             families.append(contentsOf: [.accessoryCircular, .accessoryRectangular, .accessoryInline])
+        }
+        // TreeNB[C6]: iOS 27 起支持「整页」4×6 组件。用 rawValue 构造绕开 Xcode 26 SDK
+        // 无此常量的限制；仅在 iOS 27+ 声明，避免旧系统因未知 family 拒绝加载整个组件。
+        // majorVersion 是运行时读取，不触发编译器对 iOS 27 的 availability 检查。
+        if ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27,
+           let extra = WidgetFamily(rawValue: "systemExtraLargePortrait") {
+            families.append(extra)
         }
         return families
     }

@@ -30,6 +30,9 @@ __pycache__/
 backup/
 bootstrap-engine/target/
 
+# RootShell 测试引擎构建产物（源码补丁入库，WASM 本地交付）
+rootshell/dist/
+
 # bootstrap 里的静态引擎 ELF（CI 重编 + 线上部署用，不入 git）
 bootstrap/treenb-bootstrap
 bootstrap/treenb-bootstrap-*

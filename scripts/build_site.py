@@ -17,6 +17,13 @@ ENGINE_SHA256 = "6c1911dd4a1f62f799c5e2147fc34ab121817511b6444c043dc9ffdfd8d1044
 ENGINE_URL = f"https://github.com/SheldonJoO/TreeNB/releases/download/v1.4.6/{ENGINE_NAME}"
 CANDIDATE_IPAS = (
     {
+        "name": "TreeNB-202611292115-unsigned.ipa",
+        "sha256": "244ff8c4713a9696824e1c68df56d507a4bdfe2dba976ad455ac39b41b73c3bf",
+        "size": 21030483,
+        "version": "1.0.261129",
+        "build": "202611292115",
+    },
+    {
         "name": "TreeNB-202611281307-unsigned.ipa",
         "sha256": "e44908407e6ef9219484d99519331421a76d9e71ce7c65d44ed3125bddcd8649",
         "size": 20940372,
@@ -61,7 +68,7 @@ def main() -> None:
     parser.add_argument(
         "--ipa",
         type=Path,
-        default=ROOT / "build/TreeNB-202611292115-unsigned.ipa",
+        default=ROOT / "build/TreeNB-202611302216-unsigned.ipa",
     )
     parser.add_argument("--engine", type=Path, default=ROOT / "bootstrap" / ENGINE_NAME)
     parser.add_argument("--candidate-ipa", type=Path, action="append", required=True)
@@ -224,6 +231,9 @@ def main() -> None:
         "/downloads/*\n  Cache-Control: public, max-age=31536000, immutable\n"
         f"/{ENGINE_NAME}\n  Cache-Control: public, max-age=31536000, immutable\n"
         f"/{VPN_PROFILE_NAME}\n  Cache-Control: no-cache\n"
+        "/assets/treenb-avatar-202611301800.mp4\n  Cache-Control: public, max-age=31536000, immutable\n"
+        "/assets/treenb-avatar-poster-202611301800.png\n  Cache-Control: public, max-age=31536000, immutable\n"
+        "/assets/social-card-202611301800.png\n  Cache-Control: public, max-age=86400\n"
         "/updates/latest.json\n  Cache-Control: no-cache\n"
         "/updates/*.json\n  Cache-Control: no-cache\n",
         encoding="utf-8",

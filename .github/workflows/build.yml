@@ -107,8 +107,8 @@ jobs:
           metadata_expected = {
               "schemaVersion": 1,
               "artifactKind": "unsigned",
+              # The build-time marketing version may predate a test release tag.
               "version": manifest["systemVersion"],
-              "marketingVersion": manifest["version"],
               "build": manifest["build"],
               "bundleIdentifier": manifest["bundleIdentifier"],
               "minimumOSVersion": manifest["minimumOSVersion"],

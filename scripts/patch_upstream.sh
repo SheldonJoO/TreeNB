@@ -3960,6 +3960,226 @@ done
 ok "在线更新入口、Lockdown 持久状态、配对品牌 TXT 与自更新识别已就绪"
 
 # ---------------------------------------------------------------------------
+# C4. 扩展包名跟随主 App 改名（真机 Mismatched bundle IDs 根因修复）
+# 现象：IXErrorDomain Code=2 "Failed to set app extension placeholders for <父包名>"
+#       "…does not match required prefix of <父包名>. for parent"
+# 根因：appexBundleIds 的键用原始扩展 ID、profile 又按原始主包 ID 查，两处都落空，
+#       ResignAppOperation 回落到「主描述文件的 bundle id」= 父包名本身。
+# ---------------------------------------------------------------------------
+EXT_PREPARE_OP="$SSS/SideStore/Core/Operations/PipelineOperations/PrepareAppExtensionBundleIDsOperation.swift"
+EXT_REMOVE_OP="$SSS/SideStore/Core/Operations/PipelineOperations/RemoveAppExtensionsOperation.swift"
+RESIGN_OP="$SSS/SideStore/Core/Operations/PipelineOperations/ResignAppOperation.swift"
+SIDESIGN_API="$SSS/Dependencies/SideSign/Sources/CodeSigning/CodeSignerAPI.swift"
+for source in "$EXT_PREPARE_OP" "$EXT_REMOVE_OP" "$RESIGN_OP" "$SIDESIGN_API"; do
+  [ -f "$source" ] || { echo "FATAL[C4]: 缺少重签源码 $source" >&2; exit 3; }
+done
+python3 - "$EXT_PREPARE_OP" "$EXT_REMOVE_OP" "$RESIGN_OP" "$SIDESIGN_API" <<'PYC4'
+import sys
+
+prepare_path, remove_path, resign_path, signer_path = sys.argv[1:]
+
+def patch(path, pairs):
+    s = open(path, encoding='utf-8').read()
+    if 'TreeNB[C4]' in s:
+        print('skip ' + path)
+        return
+    for old, new in pairs:
+        if old not in s:
+            raise SystemExit('FATAL[C4]: 锚点未找到 -> ' + path + '\n' + old[:120])
+        s = s.replace(old, new, 1)
+    open(path, 'w', encoding='utf-8').write(s)
+
+patch(prepare_path, [(
+'''        if self.context.useMainProfile {
+            if let appBundle = self.context.targetAppBundle, let profile = self.context.provisioningProfiles?[self.context.bundleIdentifier] {
+                var appexBundleIds: [String: String] = [:]
+                for appex in appBundle.appExtensions {
+                    appexBundleIds[appex.bundleIdentifier] = appex.bundleIdentifier
+                        .replacingOccurrences(of: appBundle.bundleIdentifier, with: profile.bundleIdentifier)
+                }
+                self.context.appexBundleIds = appexBundleIds
+            }
+        }
+''',
+'''        // TreeNB[C4]: 主 App 改名（追加 team / App ID 后缀）时，扩展必须同步变成
+        // "新主 App 包名 + 原后缀"。键要跟 ResignAppOperation 查表用的改名后 ID 一致，
+        // 否则它会拿主描述文件的 bundle id 当扩展 ID，与父级重名被 iOS 拒装。
+        if let appBundle = self.context.targetAppBundle, !appBundle.appExtensions.isEmpty {
+            var parentID = self.context.targetBundleIdentifier
+            let mainProfile = self.context.useMainProfile
+                ? self.context.provisioningProfiles?.values.first
+                : self.context.provisioningProfiles?[parentID]
+            // 主 App 的最终包名以描述文件为准（appendTeamID 时与 targetBundleIdentifier 不同）；
+            // 通配描述文件的 bundle id 形如 "TEAM.*"，不能参与拼接。
+            if let profileParentID = mainProfile?.bundleIdentifier, !profileParentID.contains("*") {
+                parentID = profileParentID
+            }
+
+            var appexBundleIds: [String: String] = [:]
+            for appex in appBundle.appExtensions {
+                guard appex.bundleIdentifier.hasPrefix(appBundle.bundleIdentifier + ".") else {
+                    throw OperationError.invalidApp(reason: "App extension bundle ID '\\(appex.bundleIdentifier)' does not start with the app bundle ID '\\(appBundle.bundleIdentifier).'.")
+                }
+                let suffix = String(appex.bundleIdentifier.dropFirst(appBundle.bundleIdentifier.count))
+                appexBundleIds[appex.bundleIdentifier.replacingOccurrences(of: appBundle.bundleIdentifier, with: self.context.targetBundleIdentifier)] = parentID + suffix
+            }
+            self.context.appexBundleIds = appexBundleIds
+
+            if self.context.useMainProfile, let profile = mainProfile,
+               profile.bundleIdentifier != "*", !profile.bundleIdentifier.hasSuffix(".*") {
+                throw OperationError.missingProvisioningProfile(reason: "Provisioning profile '\\(profile.name)' only covers '\\(profile.bundleIdentifier)' and cannot sign the app extensions of '\\(parentID)'. Register an App ID for each extension, or remove the app extensions.")
+            }
+        }
+''')])
+
+patch(remove_path, [
+('''        let handler = self.context.handler.extensionRemovalHandler
+        let decision: ExtensionRemovalDecision
+''',
+'''        let handler = self.context.handler.extensionRemovalHandler
+        var decision: ExtensionRemovalDecision
+'''),
+('''        switch decision {
+            case .cancel:
+                throw OperationError.cancelled
+''',
+'''        // TreeNB[C4]: 自更新的小组件不能用主描述文件签名：主 profile 的 application-identifier
+        // 就是主程序自己，扩展会拿到与父级完全相同的包名而被 iOS 拒装。
+        if self.context.isTreeNBSelfUpdate, case .keepAll(useMainProfile: true) = decision {
+            decision = .keepAll(useMainProfile: false)
+        }
+
+        switch decision {
+            case .cancel:
+                throw OperationError.cancelled
+''')])
+
+patch(resign_path, [
+('''        let newBundleID = appexBundleIds[identifier] ?? profile.bundleIdentifier
+        infoDictionary[kCFBundleIdentifierKey as String] = newBundleID
+''',
+'''        // TreeNB[C4]: 通配描述文件的 bundle id（形如 "TEAM.*"）不能直接当包名写进 Info.plist；
+        // 并且每个 bundle 的最终包名必须落在所用描述文件覆盖范围内，否则 .appex 的
+        // CFBundleIdentifier 与签名里的 application-identifier 不一致，安装必失败。
+        let profileIsWildcard = profile.bundleIdentifier == "*" || profile.bundleIdentifier.hasSuffix(".*")
+        let newBundleID = appexBundleIds[identifier] ?? (profileIsWildcard ? identifier : profile.bundleIdentifier)
+        guard newBundleID == profile.bundleIdentifier || profileIsWildcard else {
+            throw OperationError.missingProvisioningProfile(reason: "Provisioning profile '\\(profile.name)' covers '\\(profile.bundleIdentifier)' but '\\(identifier)' would be signed as '\\(newBundleID)'. Register an App ID for each extension, or remove the app extensions.")
+        }
+        infoDictionary[kCFBundleIdentifierKey as String] = newBundleID
+'''),
+('''        self.debugLog("[ResignAppOperation] Resigned app \\(self.context.bundleIdentifier) to \\(resignedAppBundle.bundleIdentifier).")
+''',
+'''        // TreeNB[C4]: 安装前最后一道校验。扩展包名与主程序相同（改名丢了后缀）时 iOS 安装器
+        // 报 "Mismatched bundle IDs"，在这里提前失败才能给出可读原因。
+        let resignedParentID = resignedAppBundle.bundleIdentifier
+        for resignedExtension in resignedAppBundle.appExtensions {
+            guard resignedExtension.bundleIdentifier.hasPrefix(resignedParentID + ".") else {
+                throw OperationError.invalidApp(reason: "Resigned app extension '\\(resignedExtension.bundleIdentifier)' does not start with the app bundle ID '\\(resignedParentID).'. Keep the extensions with a per-extension App ID, or remove them before installing.")
+            }
+        }
+
+        self.debugLog("[ResignAppOperation] Resigned app \\(self.context.bundleIdentifier) to \\(resignedAppBundle.bundleIdentifier).")
+''')])
+
+patch(signer_path, [
+('''        func profile(for app: AppBundle) -> ProvisioningProfile? {
+            for p in profiles where p.bundleIdentifier == app.bundleIdentifier {
+                return p
+            }
+            return profiles.first
+        }
+''',
+'''        func profile(for app: AppBundle, isExtension: Bool) -> ProvisioningProfile? {
+            for p in profiles where p.bundleIdentifier == app.bundleIdentifier {
+                return p
+            }
+
+            // TreeNB[C4]: 只有通配描述文件才能覆盖带后缀的扩展包名。找不到匹配项时不再
+            // 回落到任意一个 profile，否则扩展会被签上主程序的 application-identifier，
+            // 与它 Info.plist 里的 CFBundleIdentifier 不一致。
+            if let wildcard = profiles.first(where: { $0.bundleIdentifier == "*" || $0.bundleIdentifier.hasSuffix(".*") }) {
+                return wildcard
+            }
+            return isExtension ? nil : profiles.first
+        }
+'''),
+('''        func prepare(_ app: AppBundle) throws {
+            verboseLog("[SideSign] AppBundleSigner.prepare started for: \\(app.bundleIdentifier)")
+
+            guard let matchedProfile = profile(for: app) else {
+''',
+'''        func prepare(_ app: AppBundle, isExtension: Bool) throws {
+            verboseLog("[SideSign] AppBundleSigner.prepare started for: \\(app.bundleIdentifier)")
+
+            guard let matchedProfile = profile(for: app, isExtension: isExtension) else {
+'''),
+('''            try prepare(appBundle)
+
+            for ext in appBundle.appExtensions {
+                verboseLog("[SideSign] Found app extension: \\(ext.bundleIdentifier) at \\(ext.fileURL.path)")
+                try prepare(ext)
+            }
+''',
+'''            try prepare(appBundle, isExtension: false)
+
+            for ext in appBundle.appExtensions {
+                verboseLog("[SideSign] Found app extension: \\(ext.bundleIdentifier) at \\(ext.fileURL.path)")
+                try prepare(ext, isExtension: true)
+            }
+''')])
+PYC4
+for source in "$EXT_PREPARE_OP" "$EXT_REMOVE_OP" "$RESIGN_OP" "$SIDESIGN_API"; do
+  grep -q 'TreeNB\[C4\]' "$source" \
+    || { echo "FATAL[C4]: C4 补丁未写入 $source" >&2; exit 4; }
+done
+ok "扩展包名跟随主 App 改名、主描述文件越权签名与签名后校验已注入"
+
+# ---------------------------------------------------------------------------
+# C5. 宿主与 widget 扩展共享 Keychain 访问组（组件读不到树应用列表的正解）
+# 现象：选「为每个扩展注册 App ID」签名后能装上，但组件恒显示「暂无侧载应用」。
+# 根因：unsigned IPA 重签时主 App 与 appex 各用一份 profile，默认 keychain-access-groups
+#       分裂为 TEAMID.主包名 / TEAMID.扩展包名，宿主写的 snapshot.v1 扩展读不到。
+# 修法：签名阶段把两个 bundle 的 keychain-access-groups 统一注入同一个共享组，
+#       共享组放首位（作为未显式指定 group 时的默认组），保留各自 appID 兜底。
+#       TreeWidgetBridge 同时显式用该组读写，双保险。
+# ---------------------------------------------------------------------------
+C5_SIGNER="$SSS/Dependencies/SideSign/Sources/CodeSigning/CodeSignerAPI.swift"
+python3 - "$C5_SIGNER" <<'PYC5'
+import sys
+path = sys.argv[1]
+s = open(path, encoding='utf-8').read()
+if 'TreeNB[C5]' in s:
+    print('skip ' + path)
+    sys.exit(0)
+old = '''            verboseLog("[SideSign] Filtered entitlements for signing: \(filteredEntitlements)")
+
+            let plist = try PropertyListSerialization.data('''
+new = '''            // TreeNB[C5]: 主 App 与所有扩展统一共享 Keychain 访问组。
+            // 共享组放首位，作为 SecItem 未显式指定 kSecAttrAccessGroup 时的默认组；
+            // 各 bundle 的 appID 保留在数组里兜底，避免需要它的系统能力失效。
+            do {
+                let appID = filteredEntitlements["application-identifier"] as? String
+                    ?? (matchedProfile.teamIdentifier + "." + app.bundleIdentifier)
+                let sharedGroup = matchedProfile.teamIdentifier + ".com.openssai.app.shared"
+                filteredEntitlements["keychain-access-groups"] = [sharedGroup, appID]
+                verboseLog("[SideSign][TreeNB][C5] keychain-access-groups=[\(sharedGroup), \(appID)] for \(app.bundleIdentifier)")
+            }
+
+            verboseLog("[SideSign] Filtered entitlements for signing: \(filteredEntitlements)")
+
+            let plist = try PropertyListSerialization.data('''
+assert s.count(old) == 1, f'C5 anchor count {s.count(old)}'
+s = s.replace(old, new, 1)
+open(path, 'w', encoding='utf-8').write(s)
+print('patched ' + path)
+PYC5
+grep -q 'TreeNB\[C5\]' "$C5_SIGNER" \
+  || { echo "FATAL[C5]: 共享 Keychain 组补丁未写入 $C5_SIGNER" >&2; exit 5; }
+ok "C5: 宿主与扩展共享 Keychain 访问组已注入签名器"
+
+
+# ---------------------------------------------------------------------------
 # D. 身份归一：bundle id / App Group（报告 §3.6）
 # ---------------------------------------------------------------------------
 log "D. 身份归一（bundle id / App Group / URL scheme）"
