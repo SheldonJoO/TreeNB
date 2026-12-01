@@ -343,7 +343,7 @@ private struct GuestTile: View {
 
 // MARK: - iOS 15 兼容导航容器
 // NavigationStack 是 iOS 16+；TreeNB 主 App 仍以 iOS 15 为部署目标。
-private struct AdaptiveNavigation<Content: View>: View {
+struct AdaptiveNavigation<Content: View>: View {
     let content: Content
 
     init(@ViewBuilder content: () -> Content) {
