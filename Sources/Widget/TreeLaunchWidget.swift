@@ -116,8 +116,11 @@ struct TreeLaunchWidgetView: View {
     @ViewBuilder
     private func launchIcon(_ img: UIImage) -> some View {
         if #available(iOS 18.0, *) {
-            Image(uiImage: img).resizable().scaledToFit()
+            // widgetAccentedRenderingMode 是 Image 专用修饰符，必须在 scaledToFit
+            // （返回 some View）之前调用，否则类型已擦除、找不到该成员。
+            Image(uiImage: img).resizable()
                 .widgetAccentedRenderingMode(.fullColor)
+                .scaledToFit()
         } else {
             Image(uiImage: img).resizable().scaledToFit()
         }
@@ -260,8 +263,9 @@ private struct AppTile: View {
     @ViewBuilder
     private func appIconView(_ img: UIImage) -> some View {
         if #available(iOS 18.0, *) {
-            Image(uiImage: img).resizable().scaledToFit()
+            Image(uiImage: img).resizable()
                 .widgetAccentedRenderingMode(.fullColor)
+                .scaledToFit()
         } else {
             Image(uiImage: img).resizable().scaledToFit()
         }
