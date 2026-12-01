@@ -107,6 +107,12 @@ EXC_BAD_ACCESS / SIGSEGV</div><h3>原因</h3><p>旧版把 C libimobiledevice 与
           <summary><small>主包 / 系统分析</small><h2>主包闪退：SIGSEGV / EXC_BAD_ACCESS</h2></summary>
           <div class="error-body"><div class="signature">EXC_BAD_ACCESS · SIGSEGV · KERN_INVALID_ADDRESS</div><h3>为什么不能只看弹窗</h3><p>这可能来自原生指针生命周期、FFI ABI 或动态库签名。单凭弹窗无法可靠判断。</p><h3>保留这些证据</h3><ol><li>记录发生前的操作：侧载、安装描述文件、切账号或启动树应用。</li><li>保存系统分析报告：设置 → 隐私与安全性 → 分析与改进 → 分析数据。</li><li>导出侧载和 guest 两份独立日志。</li><li>附上 TreeNB 版本、iPhone 型号、系统版本和 .ips。</li></ol></div>
         </details>
+        <details class="error-card" id="appex-bundle-id-prefix" data-keywords="mismatched bundle ids app extension placeholders prefix ixerror appex 扩展 小组件 包名 更新未完成 签名安装失败">
+          <summary><small>侧载 / 应用扩展包名</small><h2>安装失败：扩展包名与主程序重名</h2></summary>
+          <div class="error-body"><div class="signature">Failed to set app extension placeholders for &lt;主程序包名&gt;
+does not match required prefix of &lt;主程序包名&gt;. for parent
+Mismatched bundle IDs</div><h3>原因</h3><p>iOS 要求扩展（.appex）的包名必须是「主程序包名 + 点 + 后缀」。重签改名时如果扩展丢了后缀，扩展就和主程序同名，安装器会拒绝整包。常见触发点是安装时选了「保留应用扩展（使用主描述文件）」——主描述文件的 App ID 就是主程序自己，覆盖不到扩展。</p><h3>处理</h3><ol><li>重试安装，在「应用包含扩展」对话框选「保留应用扩展（为每个扩展注册 App ID）」。</li><li>提示 App ID 已满（9120）时改选「移除应用扩展」，小组件暂不可用但主程序正常。</li><li>先删除手机上残留的半成品 App，再重新发起更新。</li><li>新版重签链会在签名前派生扩展包名（主程序新包名 + 原后缀），并在安装前校验前缀与描述文件覆盖范围；仍复现请导出侧载日志。</li></ol><div class="notice">这是改名逻辑问题，不是证书问题；不需要吊销或重新导入证书。</div></div>
+        </details>
         <details class="error-card" id="paired-device-name" data-keywords="配对 设备 列表 没有 treenb 开发者模式 已知问题">
           <summary><small>系统 / 开发者模式</small><h2>配对后设备列表没有 TreeNB 名称</h2></summary>
           <div class="error-body"><h3>当前状态</h3><p>这是已记录的下一版问题。系统“已配对设备”列表使用哪个字段，需要真机证据确认。</p><h3>现在如何判断</h3><p>以 TreeNB 内设备状态和实际签名、安装结果为准，不要因为系统列表没有显示名称就反复删除配对文件或证书。</p><p>若设备实际不可用，请按上面的“设备连接或配对失败”处理，并导出日志。</p></div>
