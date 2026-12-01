@@ -490,8 +490,7 @@ final class TNBAppUpdateStore: ObservableObject {
             let presenter = Self.presentingViewController()
             let result = await TNBInstallEngine.shared.install(
                 ipaURL: url,
-                presentingViewController: presenter,
-                isTreeNBSelfUpdate: true
+                presentingViewController: presenter
             ) { event in
                 Task { @MainActor in
                     self.message = event.message

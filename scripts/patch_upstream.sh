@@ -2712,11 +2712,9 @@ old = """        switch Row(rawValue: indexPath.row)
 new = """        switch Row(rawValue: indexPath.row)
         {
         case .updateApp:
-        {
             let hosting = ShellHostingController(rootView: TNBAppUpdateView())
             hosting.modalPresentationStyle = .formSheet
-            present(hosting, animated: true)
-        }
+            self.present(hosting, animated: true)
         case .licenses:
             navigationController?.pushViewController(ComponentLicensesViewController(), animated: true)"""
 if old not in s:
