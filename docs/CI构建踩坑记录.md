@@ -233,3 +233,29 @@ curl -X POST -H "Authorization: token $TOKEN" \
 - B1ad-2：`ResignAppOperation.swift:61` 主 App profile 选取从 `useMainProfile ? profiles.values.first : profiles[bundleIdentifier]` 改为 `profiles[bundleIdentifier] ?? (useMainProfile ? profiles.values.first : nil)`——字典无序，`.first` 可能撞上扩展 profile。
 
 经验：**单一精确 profile 永远不能既签主 App 又签扩展**。AltStore/SideStore 的 useMainProfile 机制只对通配符 profile 成立；任何"override profile"路径都必须为扩展单独走注册流程，或保证 profile 本身是通配符。这条与 §42（换 id 重签 covers）是同一主题的两面：一个卡在 plist ID 没对齐 profile，一个卡在 profile 根本没覆盖扩展。
+
+## §44 后缀问题翻案：撤掉 appendTeamID 才是根因修复（2026-12-01 晚）
+
+**背景**：§42(B1ac)/§43(B1ad) 之后，用户实测全新 Apple ID、退回 0959/1411/1.4.15 各版本，侧载带扩展的 App（ukit / 万能历 / openssai）仍报
+`Provisioning profile '...com.sheldonjoo.ukit.RRHGQHZ29K' only covers '...RRHGQHZ29K' and cannot sign the app extensions of 'com.sheldonjoo.ukit'`。
+换账号、退版本、单独注册扩展 App ID 全部无效。
+
+**翻案结论**：§42/§43 的判断都成立，但都在"错误的前提"上修。真正的病根是**主 App 的 bundle ID 被加了 team 后缀，扩展没加**：
+- 源头是上游 openSSS `OperationContexts.swift:291` 的 `var appendTeamID: Bool = true`（默认勾选），由来已久，不是某个 TreeNB 版本引入。
+- `InfoPlistCustomizationCoreView.swift:138` 明确对扩展跳过 appendTeamID → plist 里主 App 是 `com.xxx.TEAMSUFFIX`、扩展是 `com.xxx.Widgets`。
+- 「换 id 重签」时签名侧按主 App 的精确 ID 发 profile，该 profile 只 cover 带后缀的主 ID，扩展是裸 ID → installd 校验必败。
+- 每换一次账号后缀就变一次（VCXZ27F92H→QHCJ29H4FD→RRHGQHZ29K），但"主加后缀扩展不加"的结构永远不变，所以换号无效。
+
+**为什么 B1ac/B1ad 没用甚至更糟**：
+- B1ac（让扩展 ID 对齐 profile 带后缀 ID）：等于承认"主 App 必须带后缀"，把错误前提固化。
+- B1ad（精确 profile 时扩展单独注册）：免费账号的 App ID 注册在这种密集重签下走不通，用户实测"单独注册也没用"。
+- 两层补丁都建立在"主 App 带后缀"这个本不该存在的前提下。
+
+**最终修法（本次回滚）**：
+1. `git revert` B1ad + B1ac，回到视频 logo 干净基线 f9c8f21（保留其后的编译修复 e2db7f6、显示名 c716c16）。
+2. patch 新增 S1 段：把上游 `OperationContexts.swift` 的 `appendTeamID` 默认值从 `true` 改成 `false`，每次构建重拉上游后自动打上，锚点找不到即 FATAL，绝不静默出带后缀的包。主 App 与扩展都用原始 bundle ID，各自注册各自的显式 App ID/profile，扩展才能被正确签上。
+3. patch 新增 S0 段：「关于」页注入「更新树 App」入口；更新模块 TNBAppUpdateStore/View 落地并做成双通道（stable=latest.json / beta=beta.json），避免"更新完反而更差"无退路。
+
+**经验**：遇到"profile covers X but Y"先问一句——**为什么主 App 有后缀而扩展没有？** 如果后缀是工具自己加的（appendTeamID），正解通常是**撤掉后缀让 ID 回归一致**，而不是给扩展补后缀或单独注册去迎合一个错误的前提。B1ac/B1ad 是"顺着错的方向修到底"的反面教材。
+
+**附带发现**：`TNBAppUpdateStore/View` 这套更新模块此前只在对话里生成过源码，从未写入仓库或 patch——所谓"关于里的更新"入口在 1.4.15/1.4.16 里其实并不存在。本次才真正落地。
