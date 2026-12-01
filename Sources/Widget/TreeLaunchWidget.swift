@@ -79,14 +79,27 @@ private struct LaunchLabel<Content: View>: View {
 
 // MARK: - Views
 
+/// TreeNB[C6]: iOS 27「整页」family（systemExtraLargePortrait）运行时探测器。
+/// Xcode 26 的 iOS 26 SDK 里没有这个常量，且 WidgetFamily.RawValue 在 Xcode 26
+/// 是 Int（不是 String），所以既不能引用静态常量、也不能用 String rawValue 构造。
+/// 方案：运行时遍历 Int rawValue，用 CustomStringConvertible 的描述匹配名字。
+/// 仅在 iOS 27+ 探测；iOS 26 上返回 nil，不声明未知 family，安全回落。
+private func tnbExtraPortraitFamily() -> WidgetFamily? {
+    guard ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27 else { return nil }
+    for i in 0..<64 {
+        // 兼容 init(rawValue:) 可选/非可选两种签名：先取 Optional 再解包。
+        guard let f = (WidgetFamily(rawValue: i) as WidgetFamily?) else { continue }
+        let desc = String(describing: f).lowercased()
+        if desc.contains("extralarge") && desc.contains("portrait") {
+            return f
+        }
+    }
+    return nil
+}
+
 struct TreeLaunchWidgetView: View {
     @Environment(\.widgetFamily) private var family
     let entry: TreeLaunchEntry
-
-    /// TreeNB[C6]: iOS 27「整页」family 的 rawValue。Xcode 26 的 WidgetKit SDK 里
-    /// 还没有 systemExtraLargePortrait 这个静态常量，但 WidgetFamily 是 RawRepresentable，
-    /// 用 rawValue 构造即可在旧 SDK 下编译、在 iOS 27 上被系统识别为 4×6 整页组件。
-    private static let extraPortraitRawValue = "systemExtraLargePortrait"
 
     /// 整页磁贴的彩色序列，模仿快捷指令整页面板那种彩色圆角按钮观感。
     private static let tileColors: [Color] = [
@@ -95,7 +108,8 @@ struct TreeLaunchWidgetView: View {
     ]
 
     private var isExtraPortrait: Bool {
-        family.rawValue == Self.extraPortraitRawValue
+        guard let extra = tnbExtraPortraitFamily() else { return false }
+        return family == extra
     }
 
     var body: some View {
@@ -242,9 +256,10 @@ private struct WidgetBackground: ViewModifier {
         if #available(iOS 17.0, *) {
             content.containerBackground(for: .widget) {
                 if transparentBlack {
+                    // TreeNB[C6]: Material 是 ShapeStyle 不是 View，用 Rectangle.fill 承载。
                     ZStack {
-                        Color.black.opacity(0.72)
-                        Material.ultraThinMaterial
+                        Rectangle().fill(Material.ultraThinMaterial)
+                        Color.black.opacity(0.55)
                     }
                 } else {
                     Color(.systemBackground)
@@ -268,11 +283,9 @@ struct TreeLaunchWidget: Widget {
         if #available(iOS 16.0, *) {
             families.append(contentsOf: [.accessoryCircular, .accessoryRectangular, .accessoryInline])
         }
-        // TreeNB[C6]: iOS 27 起支持「整页」4×6 组件。用 rawValue 构造绕开 Xcode 26 SDK
-        // 无此常量的限制；仅在 iOS 27+ 声明，避免旧系统因未知 family 拒绝加载整个组件。
-        // majorVersion 是运行时读取，不触发编译器对 iOS 27 的 availability 检查。
-        if ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27,
-           let extra = WidgetFamily(rawValue: "systemExtraLargePortrait") {
+        // TreeNB[C6]: iOS 27 起支持「整页」4×6 组件。运行时探测（见 tnbExtraPortraitFamily），
+        // 绕开 Xcode 26 SDK 无此常量的限制；仅在 iOS 27+ 声明未知 family 不会加载。
+        if let extra = tnbExtraPortraitFamily() {
             families.append(extra)
         }
         return families
