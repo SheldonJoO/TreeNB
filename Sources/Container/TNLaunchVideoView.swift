@@ -45,9 +45,8 @@ final class TNLaunchVideoView: UIView {
         overlay.isUserInteractionEnabled = true
         rootView.addSubview(overlay)
 
-        // 全屏点击跳过
-        let tap = UITapGestureRecognizer(target: overlay, action: #selector(overlay.dismiss()))
-        overlay.addGestureRecognizer(tap)
+        // 全屏点击跳过（在实例方法内用 self 作 target，避免跨实例 #selector 解析问题）
+        overlay.setupTapToSkip()
 
         let player = AVPlayer(url: url)
         let layer = AVPlayerLayer(player: player)
@@ -81,15 +80,21 @@ final class TNLaunchVideoView: UIView {
             object: player.currentItem,
             queue: .main
         ) { [weak overlay] _ in
-            overlay?.dismiss()
+            overlay?.dismissIntro()
         }
 
         // 兜底：视频异常/卡顿时 6 秒后强制移除，绝不让启动页卡住。
         DispatchQueue.main.asyncAfter(deadline: .now() + 6.0) { [weak overlay] in
-            overlay?.dismiss()
+            overlay?.dismissIntro()
         }
 
         player.play()
+    }
+
+    /// 在实例内部注册手势，target 用 self。#selector(self.dismiss) 在类上下文里能正确解析到 @objc 方法。
+    fileprivate func setupTapToSkip() {
+        let tap = UITapGestureRecognizer(target: self, action: #selector(TNLaunchVideoView.dismissIntro))
+        addGestureRecognizer(tap)
     }
 
     override func layoutSubviews() {
@@ -97,7 +102,7 @@ final class TNLaunchVideoView: UIView {
         playerLayer?.frame = bounds
     }
 
-    @objc private func dismiss() {
+    @objc fileprivate func dismissIntro() {
         guard superview != nil else { return }
         if let observer = endObserver {
             NotificationCenter.default.removeObserver(observer)
