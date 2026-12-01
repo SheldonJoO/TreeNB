@@ -268,6 +268,33 @@ if let profileParentID = mainProfile?.bundleIdentifier, !profileParentID.contain
 
 **验收**：真机看壁纸是否**模糊透出但可辨认**（不是纯黑块、不是全透明），彩色磁贴浮在玻璃上——对齐快捷指令整页组件。
 
+> ⚠️ **本节结论已被 §40 推翻**：C8 的 Material 方案真机上仍是白底/黑底，根本不出玻璃。别照 §39 的修复要点做。
+
+### 40. C9：iOS 26/27 玻璃是系统渲染的 + 自更新软挂起不装（2026-12-01）
+
+**玻璃真相（C8 三版全废的根因）**：iOS 26/27 的 Liquid Glass 是**系统级材质**，不是 App 画出来的。
+- 主屏选「清晰(Clear)/色调(Tinted)」外观 → 系统用 **accented 渲染模式**重绘所有小组件：
+  **自动移除你的 containerBackground → 换成系统玻璃**，并把内容/图片染白。
+- 主屏是「默认/深色」外观 → fullColor 模式，系统不给玻璃；此时 `Material` 在 widget 静态快照里
+  被**拍平成纯色**（浅色模式白底、深色模式黑底）——这就是 1.4.11/12/13 三版反复失败的真正原因。
+- 结论：**玻璃由系统画，App 画不出来**。App 能做的只是「适配 accented」——用
+  `@Environment(\.widgetRenderingMode)` 检测，`containerBackground` 给 `.clear` 让系统玻璃透出，
+  彩色磁贴改成白色描边、图标用 `.widgetAccentedRenderingMode(.accentedDesaturated)`。
+- **前提**：用户主屏必须切到清晰/色调外观，否则系统根本不渲染玻璃，改代码也没用。
+  先问用户主屏外观（长按主屏→编辑→自定义），别闷头改参数。
+
+**自更新「闪退回桌面但不装」**：
+- 现象：更新下载校验通过后 App 闪回桌面，必须手动上划杀后台才装上。
+- 根因：`InstallAppOperation.handleSelfReinstallation` 用 `NSXPCConnection.suspend` 软挂起——
+  进程只是冻结、还占着**正在运行的自身 bundle**，installation_proxy 无法覆盖替换，于是卡住；
+  杀后台（进程真正终止）后安装才完成。
+- 修复（patch_upstream.sh §C9）：延迟结束后 `exit(0)` 真正退出，等效用户上划杀后台。
+  安装请求已提交给系统守护进程，进程退出后系统完成覆盖安装；下次冷启由
+  `reconcileSelfReinstallationIfNeeded` 从 `StagedSelfReinstall.json` 恢复数据库。
+
+**教训**：系统级视觉效果（玻璃/材质）先查 Apple 官方文档的 accented/Liquid Glass 章节，
+确认是「系统画」还是「App 画」再动手；widget 里的 `Material` 基本都是拍平命。
+
 ## 推送代码的正确姿势（本机）
 
 GitHub 连接器（`mcp__github`）的写工具被 GitHub App 权限挡住（`create_repository`/`push_files` 均 403 `Resource not accessible by integration`）。**改用本机 keychain 里的 PAT**：

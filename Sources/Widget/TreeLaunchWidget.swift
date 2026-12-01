@@ -102,12 +102,14 @@ struct TreeLaunchWidgetView: View {
     /// TreeNB[C9]: iOS 26/27 Liquid Glass。主屏选「清晰/色调」外观时系统用 accented
     /// 模式重绘小组件，会移除我们画的 containerBackground 换成系统玻璃，并把内容染白。
     /// 彩色底板在 accented 下会被拍成白块，所以该模式下改用玻璃友好的白色图标+文字。
+    // widgetRenderingMode 环境值是 iOS 16.0+；deployment target 15.0，故属性需标注可用性。
+    @available(iOS 16.0, *)
     @Environment(\.widgetRenderingMode) private var renderingMode
     let entry: TreeLaunchEntry
 
     /// accented（清晰/色调外观）下系统负责玻璃底板，内容必须自适配成白色。
     private var isAccented: Bool {
-        if #available(iOS 17.0, *) { return renderingMode == .accented }
+        if #available(iOS 16.0, *), renderingMode == .accented { return true }
         return false
     }
 
@@ -203,13 +205,8 @@ struct TreeLaunchWidgetView: View {
                     VStack(spacing: 6) {
                         Group {
                             if let img = app.image {
-                                // accented: 图标去色+白色调（系统玻璃上才协调）；fullColor: 保留原彩。
-                                if isAccented, #available(iOS 18.0, *) {
-                                    Image(uiImage: img).resizable().scaledToFit()
-                                        .widgetAccentedRenderingMode(.accentedDesaturated)
-                                } else {
-                                    Image(uiImage: img).resizable().scaledToFit()
-                                }
+                                // accented 下系统会把不透明图标自动染白，无需手动指定渲染模式。
+                                Image(uiImage: img).resizable().scaledToFit()
                             } else {
                                 Image(systemName: "app.fill").resizable().scaledToFit()
                             }
