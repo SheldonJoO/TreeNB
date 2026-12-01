@@ -4005,15 +4005,15 @@ patch(prepare_path, [(
         // "新主 App 包名 + 原后缀"。键要跟 ResignAppOperation 查表用的改名后 ID 一致，
         // 否则它会拿主描述文件的 bundle id 当扩展 ID，与父级重名被 iOS 拒装。
         if let appBundle = self.context.targetAppBundle, !appBundle.appExtensions.isEmpty {
-            var parentID = self.context.targetBundleIdentifier
+            // TreeNB[C4.1]: parentID 必须严格等于主 App 的最终 ID（targetBundleIdentifier）。
+            // 旧版用描述文件的 bundleIdentifier 覆盖它；自更新时取回的 profile 可能是
+            // 通配 "TEAM.*" 或原始 App ID（未带 team 后缀），一旦拿来拼接，扩展就会得到
+            // "原始父 ID + 后缀"，与真正的主 App ID 不同前缀，iOS 直接拒装
+            // "Failed to set app extension placeholders"。绝不让 profile 改写 parentID。
+            let parentID = self.context.targetBundleIdentifier
             let mainProfile = self.context.useMainProfile
                 ? self.context.provisioningProfiles?.values.first
                 : self.context.provisioningProfiles?[parentID]
-            // 主 App 的最终包名以描述文件为准（appendTeamID 时与 targetBundleIdentifier 不同）；
-            // 通配描述文件的 bundle id 形如 "TEAM.*"，不能参与拼接。
-            if let profileParentID = mainProfile?.bundleIdentifier, !profileParentID.contains("*") {
-                parentID = profileParentID
-            }
 
             var appexBundleIds: [String: String] = [:]
             for appex in appBundle.appExtensions {
@@ -4021,7 +4021,12 @@ patch(prepare_path, [(
                     throw OperationError.invalidApp(reason: "App extension bundle ID '\\(appex.bundleIdentifier)' does not start with the app bundle ID '\\(appBundle.bundleIdentifier).'.")
                 }
                 let suffix = String(appex.bundleIdentifier.dropFirst(appBundle.bundleIdentifier.count))
-                appexBundleIds[appex.bundleIdentifier.replacingOccurrences(of: appBundle.bundleIdentifier, with: self.context.targetBundleIdentifier)] = parentID + suffix
+                let finalAppexID = parentID + suffix
+                // TreeNB[C4.1]: 双 key。ResignAppOperation 查表时，identifier 可能取自
+                // 原始扩展 ID（未被改名）或改名后的 ID，取决于 targetAppBundle 是否已改名。
+                // 两种 key 都指向同一最终 ID，杜绝查表落空后回落主 profile 的父包名。
+                appexBundleIds[appex.bundleIdentifier] = finalAppexID
+                appexBundleIds[appex.bundleIdentifier.replacingOccurrences(of: appBundle.bundleIdentifier, with: parentID)] = finalAppexID
             }
             self.context.appexBundleIds = appexBundleIds
 
@@ -4062,7 +4067,13 @@ patch(resign_path, [
         // 并且每个 bundle 的最终包名必须落在所用描述文件覆盖范围内，否则 .appex 的
         // CFBundleIdentifier 与签名里的 application-identifier 不一致，安装必失败。
         let profileIsWildcard = profile.bundleIdentifier == "*" || profile.bundleIdentifier.hasSuffix(".*")
-        let newBundleID = appexBundleIds[identifier] ?? (profileIsWildcard ? identifier : profile.bundleIdentifier)
+        // TreeNB[C4.1]: 映射查不到时的最后兜底。identifier 若已是「父 ID + 后缀」，
+        // 直接沿用即可；绝不能回落到 profile.bundleIdentifier —— 自更新时它就是父 ID
+        // 本身，扩展会被签成与父级同名，iOS 安装器报 Mismatched bundle IDs。
+        let parentID = self.context.targetBundleIdentifier
+        let derivedID: String? = (identifier.hasPrefix(parentID + ".") && identifier.count > parentID.count + 1)
+            ? identifier : nil
+        let newBundleID = appexBundleIds[identifier] ?? derivedID ?? (profileIsWildcard ? identifier : profile.bundleIdentifier)
         guard newBundleID == profile.bundleIdentifier || profileIsWildcard else {
             throw OperationError.missingProvisioningProfile(reason: "Provisioning profile '\\(profile.name)' covers '\\(profile.bundleIdentifier)' but '\\(identifier)' would be signed as '\\(newBundleID)'. Register an App ID for each extension, or remove the app extensions.")
         }

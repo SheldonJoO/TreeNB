@@ -185,6 +185,41 @@ CI 全绿、IPA 也能解包，但爱思/侧载安装到真机时报：
 2. 上游那份 plist 里有 40+ 个 guest app 运行时要用的权限声明（相机/定位/蓝牙/NFC/相册/后台模式等），换成精简 FMWK plist 会丢——用脚本把这些键合并进主 App 的 `config/TreeNB-Info.plist`。
 经验：上游把 App plist 混在 framework 源码目录里是隐患；framework target 必须显式 `INFOPLIST_FILE` 指向 FMWK plist，别让资源里的 App plist 顶替。权限声明要从被替换的 plist 迁移到主 App，否则 guest app 申请权限时崩。
 
+### 36. 树 App 自更新重签：扩展 Bundle ID 与主程序同名被拒装（C4 根因重现，2026-12-01）
+
+**现象**：App 内「关于 TreeNB → 更新树 App」下载 1.4.10 / build 202612010959 后签名安装失败：
+```
+Minimuxer.MinimuxerError 36: InstallApp(Failed to install IPA ...
+IXErrorDomain Code=2 "Failed to set app extension placeholders for com.openssai.app.QHCJ29H4FD"
+NSUnderlyingError Code=8 "Attempted to set app extension placeholder with bundle ID
+com.openssai.app.QHCJ29H4FD that does not match required prefix of
+com.openssai.app.QHCJ29H4FD. for parent" ... Mismatched bundle IDs)
+```
+
+**根因**：主 App 重签后为 `com.openssai.app.QHCJ29H4FD`（追加 Team ID；自更新时由 C2.5 身份锁 `requiredFinalBundleIdentifier` 锁定为当前已装 App 的 active ID）。扩展 `com.openssai.app.AltWidgetExtension` 被改成与主程序**完全同名**，丢了 `.AltWidgetExtension` 后缀。iOS installd 硬性要求 appex ID = `父ID.后缀`，直接拒装。**与凌晨交接的 C4 是同一根因，只是这次走的是自更新重签路径（`isTreeNBSelfUpdate=true`），不是首次侧载路径。**
+
+**为什么 C4 补丁没拦住（2026-12-01 10:45 实际定位，纠正上面的初判）**：C4 分四处打补丁——`PrepareAppExtensionBundleIDsOperation`（生成 appexBundleIds 映射）、`ResignAppOperation`（写 Info.plist + 安装前 `hasPrefix` 校验）、`RemoveAppExtensionsOperation`（禁止用主 profile 签扩展）、`CodeSignerAPI`（通配 profile 匹配）。自更新路径里 C2.5 设了 `appendTeamID=false`、`customBundleIdentifier=nil`、`requiredFinalBundleIdentifier=active ID`。**真正的元凶是 Prepare 里的这行**：
+
+```swift
+if let profileParentID = mainProfile?.bundleIdentifier, !profileParentID.contains("*") {
+    parentID = profileParentID   // ← 元凶：profile 覆盖了主 App 的最终 ID
+}
+```
+
+`parentID` 初值本是 `context.targetBundleIdentifier`（`com.openssai.app.QHCJ29H4FD`），却被 `provisioningProfiles[parentID]` 的 `bundleIdentifier` 覆盖。自更新取回的 profile 常是通配 `TEAM.*`（含 `*`，侥幸不覆盖）或**未带 team 后缀的原始 App ID `com.openssai.app`**（不含 `*`，直接覆盖）→ 扩展被拼成 `com.openssai.app.AltWidgetExtension`，与真正的主 App `com.openssai.app.QHCJ29H4FD` 不同前缀，installd 拒装。另一条失配路径：映射只写「改名后 ID」单 key，Resign 拿原始 ID 查表落空后回落 `profile.bundleIdentifier`（= 父 ID）→ 扩展与父完全同名。两条路径同一后果。初判说的「key 与 identifier 不是同一次改名」只覆盖了第二条，漏掉了 profile 覆盖 parentID 这条主因。
+
+**C4.1 修复（2026-12-01 10:45，已提交待 CI）**：
+1. `parentID` 严格锁定 `context.targetBundleIdentifier`，**删除 profile 覆盖 parentID 的逻辑**。
+2. appexBundleIds 写**双 key**（原始扩展 ID + 改名后 ID），都指向同一个 `parentID + suffix`。
+3. Resign 查表兜底：identifier 若已是 `父ID.后缀` 直接沿用，绝不回落到 `profile.bundleIdentifier`。
+4. 保留 `hasPrefix(父ID + ".")` 的安装前断言，作为最后一道。
+
+**发布前必须闭环（铁律）**：装旧版 → 关于更新 → 装新版 → 核对构建号变化。静态清单/SHA256/包结构校验**不能替代**真机签名安装；v1.4.10 就是全绿但仍装不上。
+
+**发布状态**：v1.4.10 / build 202612010959 在自更新路径触发本问题，v1.4.11 待 C4.1 CI 构建后发布。
+
+**教训**：静态校验全绿 ≠ 能装。同一根因（扩展 ID 前缀）已在首次侧载、自更新两条路径各爆一次；`parentID` 只能来自一次改名结果，禁止从描述文件反推。不要按路径分别打补丁。
+
 ## 推送代码的正确姿势（本机）
 
 GitHub 连接器（`mcp__github`）的写工具被 GitHub App 权限挡住（`create_repository`/`push_files` 均 403 `Resource not accessible by integration`）。**改用本机 keychain 里的 PAT**：
