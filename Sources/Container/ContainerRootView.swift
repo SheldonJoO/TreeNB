@@ -508,8 +508,39 @@ struct GuestCompatibilityView: View {
     @State private var errorMessage: String?
     @Environment(\.dismiss) private var dismiss
 
+    /// TreeNB[C7]: 微信已知空引用崩溃（getNetworkInfo / std::string::operator= at 0x17）
+    /// 的无插件隔离入口识别。仅做对症引导，不替用户改签名状态。
+    private var isKnownWeChat: Bool {
+        let b = bundleName.lowercased()
+        return b.contains("wechat") || b.contains("weixin") || b.contains("tencent")
+    }
+
     var body: some View {
         Form {
+            if isKnownWeChat && !(info["pluginIsolation"] as? Bool ?? false) {
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("微信启动闪退？建议开启无插件模式", systemImage: "exclamationmark.triangle.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.orange)
+                        Text("已知问题：微信插件在 getNetworkInfo 线程触发空引用（崩溃地址 0x17），日志确认崩溃帧在微信主程序内。开启无插件兼容模式可绕过，且不会删除聊天数据。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        SwiftUI.Button {
+                            isolationEnabled = true
+                            apply(true)
+                        } label: {
+                            Label("一键开启无插件兼容模式", systemImage: "shield.lefthalf.filled")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.orange)
+                        .disabled(isSaving)
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+
             Section {
                 Toggle("无插件兼容模式", isOn: Binding(
                     get: { isolationEnabled },
@@ -798,8 +829,54 @@ private enum IconLoader {
     static func icon(for app: GuestApp) async -> UIImage? {
         let key = "\(app.bundleName)|\(app.modifiedAt?.timeIntervalSince1970 ?? 0)|\(app.iconPath ?? "")" as NSString
         if let cached = cache.object(forKey: key) { return cached }
-        guard let path = app.iconPath, let image = UIImage(contentsOfFile: path) else { return nil }
+
+        // TreeNB[C7]: 优先用安装期记录的 iconPath（ObjC TNBGuestIconPath 扫描结果）。
+        // 该路径不存在时不要直接返回 nil 显示紫色 app.fill 占位符——guest 图标
+        // 常驻多个容器根（Documents/Applications、两个 AppGroup），且部分 IPA 的
+        // 图标文件名只在 CFBundleIcons 变体里。回退到与小组件写入端
+        // (TNBWidgetSnapshotWriter.iconData) 完全一致的扫描逻辑，保证 App 内网格
+        // 与小组件显示同一个图标。
+        var image: UIImage?
+        if let path = app.iconPath { image = UIImage(contentsOfFile: path) }
+        if image == nil { image = scanIcon(for: app.bundleName) }
+
+        guard let image else { return nil }
         cache.setObject(image, forKey: key)
         return image
+    }
+
+    /// 与小组件写入端同款候选名 + 同款容器根，按 bundleName 就地重扫。
+    private static func scanIcon(for bundleName: String) -> UIImage? {
+        let fm = FileManager.default
+        var roots: [URL] = []
+        if let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first {
+            roots.append(docs.appendingPathComponent("Applications", isDirectory: true))
+        }
+        for gid in ["group.openssai.app", "group.com.SideStore.SideStore"] {
+            if let g = fm.containerURL(forSecurityApplicationGroupIdentifier: gid) {
+                roots.append(g.appendingPathComponent("LiveContainer/Applications", isDirectory: true))
+            }
+        }
+        let candidates = ["AppIcon", "Icon", "app", "icon", "AppIcon60x60", "AppIcon76x76"]
+        for root in roots {
+            let appURL = root.appendingPathComponent(bundleName, isDirectory: true)
+            guard fm.fileExists(atPath: appURL.appendingPathComponent("Info.plist").path) else { continue }
+            let info = NSDictionary(contentsOf: appURL.appendingPathComponent("Info.plist")) as? [String: Any]
+            var names: [String] = []
+            if let f = info?["CFBundleIconFile"] as? String { names.append(f) }
+            if let icons = info?["CFBundleIcons"] as? [String: Any],
+               let primary = icons["CFBundlePrimaryIcon"] as? [String: Any] {
+                if let files = primary["CFBundleIconFiles"] as? [String] { names.append(contentsOf: files) }
+                if let f = primary["CFBundleIconFiles"] as? String { names.append(f) }
+            }
+            names.append(contentsOf: candidates)
+            for name in names {
+                let p = appURL.appendingPathComponent(name).path
+                let png = p.hasSuffix(".png") ? p : p + ".png"
+                if let img = UIImage(contentsOfFile: png) { return img }
+                if let img = UIImage(contentsOfFile: p) { return img }
+            }
+        }
+        return nil
     }
 }

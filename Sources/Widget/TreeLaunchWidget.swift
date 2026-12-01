@@ -180,8 +180,8 @@ struct TreeLaunchWidgetView: View {
         .modifier(WidgetBackground(transparentBlack: isExtraPortrait))
     }
 
-    /// TreeNB[C6]: iOS 27 整页（4×6）视图。4 列彩色圆角磁贴，铺满整页，
-    /// 图标 60pt 与主屏一致，背景由 WidgetBackground 走原生透黑磨砂。
+    /// TreeNB[C7]: iOS 27 整页（4×6）视图。4 列彩色圆角磁贴，铺满整页，
+    /// 图标 60pt 与主屏一致，背景由 WidgetBackground 走原生透明（壁纸直接透出）。
     private var extraPortraitView: some View {
         LazyVGrid(
             columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4),
@@ -248,27 +248,24 @@ private struct AppTile: View {
 }
 
 private struct WidgetBackground: ViewModifier {
-    /// TreeNB[C6]: 整页 family 用原生透黑磨砂背景（模仿快捷指令整页面板），
-    /// 其余 family 保持系统默认背景。
+    /// TreeNB[C7]: 整页 family 改为原生透明——不要磨砂底板，彩色磁贴直接浮在壁纸上
+    /// （对齐快捷指令整页组件的原生透明效果）。其余 family 保持系统默认背景。
     var transparentBlack: Bool = false
 
     func body(content: Content) -> some View {
         if #available(iOS 17.0, *) {
             content.containerBackground(for: .widget) {
                 if transparentBlack {
-                    // TreeNB[C6]: Material 是 ShapeStyle 不是 View，用 Rectangle.fill 承载。
-                    ZStack {
-                        Rectangle().fill(Material.ultraThinMaterial)
-                        Color.black.opacity(0.55)
-                    }
+                    // TreeNB[C7]: clear 让系统不绘制任何 widget 背景，壁纸直接透出。
+                    Color.clear
                 } else {
                     Color(.systemBackground)
                 }
             }
         } else {
-            // iOS 15/16 没有整页 family，透黑分支用普通 background 兜底。
+            // iOS 15/16 没有整页 family；透明分支也不画底板。
             content.background(
-                transparentBlack ? AnyView(Color.black.opacity(0.72)) : AnyView(EmptyView())
+                transparentBlack ? AnyView(Color.clear) : AnyView(EmptyView())
             )
         }
     }
