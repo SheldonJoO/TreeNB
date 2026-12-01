@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "channel": "stable",
+  "bundleIdentifier": "com.openssai.app",
+  "displayName": "🌲树应用",
+  "version": "1.4.16",
+  "systemVersion": "1.0.261201",
+  "build": "202612011729",
+  "minimumOSVersion": "15.0",
+  "releasedAt": "2026-12-01T17:35:00+08:00",
+  "mandatory": false,
+  "installMode": "resign_and_install",
+  "packageType": "unsigned_ipa",
+  "downloadUrl": "https://github.com/SheldonJoO/TreeNB/releases/download/v1.4.16/TreeNB-202612011729-unsigned.ipa",
+  "sha256": "099114c399aee6c40240b8c4170c1cc6140922895d3d2162db3a68cceef7d5ee",
+  "size": 20823917,
+  "releaseUrl": "https://github.com/SheldonJoO/TreeNB/releases/tag/v1.4.16",
+  "notes": [
+    "真正修复小组件全局透明：此前 containerBackground 一直是 .systemBackground（默认白底/深色黑底），本次改为 clear，所有外观均透出壁纸",
+    "小组件图标保彩色：accented 模式加 .fullColor，不再染成白块",
+    "开屏改为 logo 大小的静音视频：系统启动页版式 + 88pt 电路树动画，无声音，播完自动消失",
+    "修复换 id 重签扩展报 covers 不一致：扩展 bundle ID 强制对齐 profile 的 team 后缀 ID",
+    "显示名统一为「🌲树应用」"
+  ]
+}
