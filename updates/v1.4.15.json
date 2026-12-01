@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "channel": "stable",
+  "bundleIdentifier": "com.openssai.app",
+  "displayName": "🌲树应用",
+  "version": "1.4.15",
+  "systemVersion": "1.0.261201",
+  "build": "202612011532",
+  "minimumOSVersion": "15.0",
+  "releasedAt": "2026-12-01T15:45:48+08:00",
+  "mandatory": false,
+  "installMode": "resign_and_install",
+  "packageType": "unsigned_ipa",
+  "downloadUrl": "https://treenb.idoer.help/downloads/TreeNB-202612011532-unsigned.ipa",
+  "sha256": "fe32eff9f50de6c761623fed999777a83d4f013bfb77fb5d060c99d5f9e5e510",
+  "size": 21524847,
+  "releaseUrl": "https://github.com/SheldonJoO/TreeNB/releases/tag/v1.4.15",
+  "notes": [
+    "小组件图标保彩色：accented 模式不再把图标染成白块，保留原彩",
+    "小组件背景全局透明：所有尺寸统一 clear，清晰外观下呈现系统原生玻璃",
+    "新增冷启动视频启动页：电路树动画，背景与视频同源不露边，可点击跳过",
+    "软件显示名改为「🌲树应用」"
+  ]
+}
