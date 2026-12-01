@@ -259,3 +259,37 @@ curl -X POST -H "Authorization: token $TOKEN" \
 **经验**：遇到"profile covers X but Y"先问一句——**为什么主 App 有后缀而扩展没有？** 如果后缀是工具自己加的（appendTeamID），正解通常是**撤掉后缀让 ID 回归一致**，而不是给扩展补后缀或单独注册去迎合一个错误的前提。B1ac/B1ad 是"顺着错的方向修到底"的反面教材。
 
 **附带发现**：`TNBAppUpdateStore/View` 这套更新模块此前只在对话里生成过源码，从未写入仓库或 patch——所谓"关于里的更新"入口在 1.4.15/1.4.16 里其实并不存在。本次才真正落地。
+
+---
+
+## §45. 2313 FFI double-free 根因定位 + Rust patch 对照实验（2026-12-02）
+
+### 崩溃实锤（符号化）
+- 日志：`~/Desktop/侧载测试/TreeNB-2026-12-02-003000.ips`（build 202612012313，iOS 27.0.1）
+- dSYM artifact `15504766434`，UUID 核对一致 `B2C047C0-63A9-3617-AE4A-387bc55e1259`
+- 有效符号化命令：`xcrun atos -arch arm64 -o <DWARF> -l 0x102F38000 -i <绝对地址...>`（ips 里 base 是十进制整数 0x102F38000）
+- `faultingThread 4` = `com.treenb.idevice.ffi`，`EXC_CRASH/SIGABRT`，libmalloc `POINTER_BEING_FREED_WAS_NOT_ALLOCATED` ← `_realloc`
+- 符号栈：
+  ```
+  afc_make_directory + 120
+  IdeviceGateway.syncsendIpaAfc(bundleId:ipaBytes:) + 128
+  IdeviceGateway.performWithService(action:) + 1216
+  IdeviceGateway.sendIpaAfc + 436
+  IdeviceGateway.withGatewayFFI / withFFIDispatch
+  ```
+- 结论：推 IPA 走 AFC 时 Rust/libimobiledevice 内部 double-free。**Swift 源码层无法修。**
+
+### 两版工具链实测（CI 日志，非推测）
+| 包 | Xcode / SDK | runner | rustc | 结果 |
+|---|---|---|---|---|
+| 2145 | 16.4 / iOS18.5 | macos-15-intel | **1.100.1** (20ddd0171 11-25) | 不崩，但无玻璃 |
+| 2313 | 26.6 / iOS26.5 | macos-26-arm64 | **1.100.0** (0ef1bc386 11-09) + `-ld_classic` | 玻璃回来，FFI 崩 |
+
+- 两版源码完全相同：最后提交 `d4df78e` 21:16，2145(21:45)/2313(23:13) 都在其后构建。
+- **纠正 §44 笼统结论**：不是"编译链整体无关"，也不是"单纯 Xcode26 的问题"——差异精确定位到 ① Rust patch 1.100.0↔1.100.1 ② Xcode/SDK ③ `-ld_classic`，三者需逐一隔离。
+
+### 对照实验（commit 641cba0）
+- 一次只动一个变量：`build-xcode26.yml` 把 Rust 从 1.100.0 **精确 pin 到 1.100.1**，保留 iOS26 SDK + `-ld_classic`（保玻璃）。
+- run `46702167583`，仅 workflow_dispatch 手动，**不推 stable/beta 任何通道**。
+- 判读：崩消失 → Rust patch 是根因，即可在 Xcode26 链稳定出玻璃包；仍崩 → 排除 Rust，锁定 Xcode26/SDK/-ld_classic，下一步做 `-ld_classic` 有无对照。
+- 出包按约定放 `~/Desktop/侧载测试/`，文件名带真实构建时间戳。
