@@ -295,6 +295,44 @@ if let profileParentID = mainProfile?.bundleIdentifier, !profileParentID.contain
 **教训**：系统级视觉效果（玻璃/材质）先查 Apple 官方文档的 accented/Liquid Glass 章节，
 确认是「系统画」还是「App 画」再动手；widget 里的 `Material` 基本都是拍平命。
 
+### §41 C10：图标保彩 + 全局透明 + 冷启动视频（用户三图定案）
+
+**用户三张真机图定案**（这次不再猜）：
+- 图1（5ad4b）：红色玻璃底 + 图标**全白块** ← 清晰外观 accented，玻璃对了但图标被染白
+- 图2（d6d96）/图3（8e7db）：黑/深灰底 + **彩色图标** ← 默认外观 fullColor，图标对了但底不透明
+- 用户要的是两者合体：**玻璃底 + 彩色图标 + 全局透明**
+
+**C9 白块根因**：accented 下系统把不透明图标染成单一白色；我画的彩色磁贴底板
+（`.opacity(0.55)` 那层）也被染白盖住玻璃 → 就是图1的白块。
+
+**C10 正解**（已落地）：
+1. 图标加 `.widgetAccentedRenderingMode(.fullColor)`（iOS 18+，`#available` 包住）——
+   Apple 官方明确此模式在 accented 下**保留原彩**（官方建议留给 album art/book cover，
+   但用户明确要彩色图标，照做）。所有 family 的图标（launchIcon/appIconView/appIconView）统一处理。
+2. **删掉所有彩色磁贴底板**，图标与文字直接浮在系统玻璃上。
+3. `WidgetBackground` 全局 clear，不再只对整页 family——满足"透明必须是全局的"。
+
+**认知纠正（对用户也讲清）**：默认/深色外观（fullColor）下第三方小组件**不可能**有系统液态玻璃——
+Apple 官方：玻璃是 Clear/Tinted 外观由系统画（accented 模式），fullColor 下 `containerBackground`
+写什么就是什么。所以"别人默认模式也有玻璃"要么是用户看的是清晰外观，要么是伪透明（截图当背景）。
+C10 能交付的是：切清晰外观 → 图1玻璃底 + 图2彩色图标；默认外观 → 透明底 + 彩色图标。
+
+**Xcode27 误区**：用户要求"单独拆 widget 用 Xcode27 编译"。但 `.widgetAccentedRenderingMode`
+是 iOS 18 API，Xcode26（iOS 26 SDK）就支持——不是 SDK 问题，是 C9 API 用错。且 workflow 里
+`-ld_classic` 切 Xcode27 会链接失败（踩过的坑），故不动构建链。
+
+**冷启动视频启动页**（用户要求 logo 换视频，弃用 300KB 那个、用 379KB 的 480×480 电路树动画）：
+- 系统 LaunchScreen.storyboard 苹果硬性不能用视频 → 做 App 内视频覆盖层。
+- `Sources/Container/TNLaunchVideoView.swift`：AVPlayerLayer aspectFit 居中，背景抽帧色
+  `#22293D`（RGB 34,41,61）与视频同源不露边；播完/点击淡出；6 秒兜底强制移除；
+  资源缺失静默降级（启动链脆弱，零副作用）。
+- patch A0.2 把 `config/LaunchVideo/launch.mp4` 铺进 bundle；patch B1c 注入
+  `TNLaunchVideoView.installIfNeeded(in: view)` 到 ShellTabBarController.viewDidLoad 末尾
+  （覆盖整个根界面含 tabBar，冷启动播一次）。
+
+**软件名**：全局改「🌲树应用」（CFBundleDisplayName/plist/project.yml/index.html/manifest），
+bundle ID / 版本号不动（改了会破坏更新链与覆盖安装）。
+
 ## 推送代码的正确姿势（本机）
 
 GitHub 连接器（`mcp__github`）的写工具被 GitHub App 权限挡住（`create_repository`/`push_files` 均 403 `Resource not accessible by integration`）。**改用本机 keychain 里的 PAT**：

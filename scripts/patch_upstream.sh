@@ -56,6 +56,20 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# A0.2 [C10] 冷启动视频启动页资源：把电路树动画拷进主 App bundle。
+# TNLaunchVideoView 从 Bundle.main.url(forResource:"launch", withExtension:"mp4") 读。
+# 资源缺失时视图会静默跳过，不影响启动链。
+# ---------------------------------------------------------------------------
+log "A0.2 [C10] 铺冷启动视频 launch.mp4"
+if [ -f "$ROOT/config/LaunchVideo/launch.mp4" ]; then
+  cp "$ROOT/config/LaunchVideo/launch.mp4" "$SSS/AltStore/Resources/launch.mp4" \
+    || { echo "FATAL[A0.2]: 无法复制 launch.mp4" >&2; exit 2; }
+  ok "launch.mp4 已铺进主 App 资源（$(stat -f%z "$ROOT/config/LaunchVideo/launch.mp4") 字节）"
+else
+  echo "WARN[A0.2]: 缺少 config/LaunchVideo/launch.mp4，启动页将降级为无视频"
+fi
+
+# ---------------------------------------------------------------------------
 # A0.2 版本号按构建时间戳递增。
 # 用户约定：短版本 1.0.YYMMDD（如 1.0.261125），构建号 YYYYMMDDHHMM。
 # 直接写进 Info.plist，避免依赖 xcodebuild 命令行覆盖（会冲掉 target 级设置）。
@@ -793,6 +807,39 @@ PY
 else
   echo "FATAL[B1]: 缺少 $SHELL，无法挂载容器 Tab" >&2
   exit 2
+fi
+
+# ---------------------------------------------------------------------------
+# B1c [C10]. 冷启动视频启动页：在 ShellTabBarController.viewDidLoad 末尾
+# 注入 TNLaunchVideoView.installIfNeeded(in: view)。覆盖整个根界面（含 tabBar），
+# 冷启动播一次电路树动画，播完/点击淡出。幂等；注入失败仅告警不阻断构建。
+# ---------------------------------------------------------------------------
+log "B1c [C10] 注入冷启动视频启动页挂载"
+SHELL_LAUNCH="$SSS/AltStore/Shell/ShellTabBarController.swift"
+if [ -f "$SHELL_LAUNCH" ]; then
+  python3 - "$SHELL_LAUNCH" <<'PY' || echo "WARN[B1c]: 视频启动页注入跳过（see above）"
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+orig = s
+marker = 'TNLaunchVideoView.installIfNeeded(in: view)'
+anchor = '        selectedIndex = 0\n'
+if marker not in s:
+    if anchor in s:
+        s = s.replace(anchor, anchor + '        ' + marker + '\n', 1)
+    else:
+        sys.stderr.write('WARN[B1c]: 未找到 selectedIndex 锚点，跳过视频挂接\n')
+if s != orig:
+    open(p, 'w', encoding='utf-8').write(s)
+    print('  ShellTabBarController.swift: 冷启动视频启动页已注入')
+else:
+    print('  ShellTabBarController.swift: 视频挂接已就位（幂等）')
+PY
+  grep -q 'TNLaunchVideoView.installIfNeeded' "$SHELL_LAUNCH" \
+    && ok "B1c: 冷启动视频启动页挂载已就位" \
+    || warn "B1c: 未注入视频挂载（不影响其它功能）"
+else
+  warn "B1c: 未找到 ShellTabBarController.swift，跳过视频启动页"
 fi
 
 # B1b. 进程入口前移：把 guest 接管从 didFinishLaunchingWithOptions 移到 main.swift
