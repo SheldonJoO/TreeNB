@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "channel": "stable",
+  "bundleIdentifier": "com.openssai.app",
+  "displayName": "树应用",
+  "version": "1.4.14",
+  "systemVersion": "1.0.261201",
+  "build": "202612011411",
+  "minimumOSVersion": "15.0",
+  "releasedAt": "2026-12-01T14:32:43+08:00",
+  "mandatory": false,
+  "installMode": "resign_and_install",
+  "packageType": "unsigned_ipa",
+  "downloadUrl": "https://treenb.idoer.help/downloads/TreeNB-202612011411-unsigned.ipa",
+  "sha256": "ea2ac7a6414f3b2b46f861fc36721e9e3bc63a19f8bd5fd6df71c7ed7cbb1d46",
+  "size": 21139354,
+  "releaseUrl": "https://github.com/SheldonJoO/TreeNB/releases/tag/v1.4.14",
+  "notes": [
+    "修复自更新：下载完成后自动退出并安装，无需再手动上划杀后台",
+    "自更新退出改为真正终止进程，让系统完成覆盖安装",
+    "小组件背景改为 clear + 半透明磁贴，适配 iOS 26/27 清晰外观的系统原生玻璃",
+    "修复上一版彩色磁贴在玻璃外观下被染成白块的问题"
+  ]
+}
