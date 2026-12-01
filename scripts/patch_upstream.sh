@@ -2705,4 +2705,107 @@ else
   warn "B1ac: 未找到 $RESIGN_OP，跳过（请人工检查签名管线）"
 fi
 
+# ---------------------------------------------------------------------------
+# B1ad. override profile 非通配符时，扩展不得复用主 profile。
+#
+# 现象（用户 2026-12-01 真机，TreeNB 自更新重签）：安装时报
+#   Provisioning profile 'iOS Team Provisioning Profile: com.openssai.app.QHCJ29H4FD'
+#   only covers 'com.openssai.app.QHCJ29H4FD' and cannot sign the app extensions
+#   of 'com.openssai.app'. Register an App ID for each extension, ...
+#
+# 根因：FetchProvisioningProfilesOperation 的 override 分支（L37-49）把单一
+# override profile 无条件塞给主 App + 所有扩展。该 profile 是精确 App ID
+# （appendTeamID 后的 com.openssai.app.QHCJ29H4FD），无法覆盖扩展
+# com.openssai.app.QHCJ29H4FD.Widgets → 设备安装时 installd 校验必败。
+# 用户判断正确：服务器响应再正常，安装时这个校验也过不去。
+#
+# 修法：override profile 含通配符（*）→ 保持原行为（一个 profile 签全家）；
+# 精确 ID → 扩展走正常 provisionAndFetchProfile 流程单独注册 profile，
+# override 仅留给主 App。另加固 ResignAppOperation L61：主 App 永远优先用
+# 自己 key 的 profile，防止 useMainProfile 时 profiles.values.first 撞上扩展的。
+# ---------------------------------------------------------------------------
+log "B1ad: override profile 非通配符时扩展单独注册"
+FETCH_OP="$SSS/SideStore/Core/Operations/PipelineOperations/FetchProvisioningProfilesOperation.swift"
+if [ -f "$FETCH_OP" ]; then
+  python3 - "$FETCH_OP" <<'PYAD' || { echo "FATAL[B1ad]: override profile 补丁失败" >&2; exit 13; }
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+if 'TREENB_B1AD' in s:
+    print('  FetchProvisioningProfilesOperation.swift: B1ad 已注入（幂等），跳过')
+    sys.exit(0)
+old = """            var profiles = [effectiveBundleId: overrideProfile]
+            if !self.context.useMainProfile, !appExtensions.isEmpty {
+                for appExtension in appExtensions {
+                    let updatedExtensionBundleId = appExtension.bundleIdentifier.replacingOccurrences(of: targetAppBundle.bundleIdentifier, with: effectiveBundleId)
+                    profiles[updatedExtensionBundleId] = overrideProfile
+                }
+            }"""
+if old not in s:
+    raise SystemExit('未找到 override 分支锚点，上游结构已变')
+new = """            var profiles = [effectiveBundleId: overrideProfile]
+            if !self.context.useMainProfile, !appExtensions.isEmpty {
+                if overrideProfile.bundleIdentifier.contains("*") {
+                    for appExtension in appExtensions {
+                        let updatedExtensionBundleId = appExtension.bundleIdentifier.replacingOccurrences(of: targetAppBundle.bundleIdentifier, with: effectiveBundleId)
+                        profiles[updatedExtensionBundleId] = overrideProfile
+                    }
+                } else {
+                    // TREENB_B1AD: 精确 App ID 的 override profile 无法覆盖扩展
+                    // （安装时报 "profile only covers X and cannot sign the app extensions"）。
+                    // 为每个扩展走正常注册流程单独拿 profile，override 仅留给主 App。
+                    self.debugLog("[FetchProvisioningProfiles] TREENB_B1AD override profile is exact-ID; registering separate profiles for \\(appExtensions.count) extensions")
+                    let team = try await AuthManager.shared.getAuthenticatedTeam()
+                    try await withThrowingTaskGroup(of: (String, ALTProvisioningProfile).self) { group in
+                        for appExtension in appExtensions {
+                            group.addTask {
+                                let extProfile = try await self.provisionAndFetchProfile(for: appExtension, parentAppBundle: targetAppBundle, team: team)
+                                let updatedExtensionBundleId = appExtension.bundleIdentifier.replacingOccurrences(of: targetAppBundle.bundleIdentifier, with: effectiveBundleId)
+                                return (updatedExtensionBundleId, extProfile)
+                            }
+                        }
+                        for try await (bundleId, extProfile) in group {
+                            profiles[bundleId] = extProfile
+                        }
+                    }
+                }
+            }"""
+s = s.replace(old, new, 1)
+open(p, 'w', encoding='utf-8').write(s)
+print('  FetchProvisioningProfilesOperation.swift: 精确 override profile 时扩展单独注册（B1ad）')
+PYAD
+  grep -q 'TREENB_B1AD' "$FETCH_OP" || { echo "FATAL[B1ad]: 校验失败" >&2; exit 13; }
+  ok "B1ad: override profile 扩展单独注册已注入"
+else
+  warn "B1ad: 未找到 $FETCH_OP，跳过（请人工检查 fetch profiles 管线）"
+fi
+
+# B1ad-2. ResignAppOperation 主 App profile 选取加固
+RESIGN_OP2="$SSS/SideStore/Core/Operations/PipelineOperations/ResignAppOperation.swift"
+if [ -f "$RESIGN_OP2" ]; then
+  python3 - "$RESIGN_OP2" <<'PYAD2' || { echo "FATAL[B1ad-2]: 主 App profile 选取加固失败" >&2; exit 13; }
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+if 'TREENB_B1AD2' in s:
+    print('  ResignAppOperation.swift: B1ad-2 已注入（幂等），跳过')
+    sys.exit(0)
+old = "        if let profile = context.useMainProfile ? profiles.values.first : profiles[bundleIdentifier] {"
+if old not in s:
+    raise SystemExit('未找到主 App profile 选取锚点，上游结构已变')
+new = (
+    "        // TREENB_B1AD2: 主 App 永远优先用自己 key 的 profile，\n"
+    "        // 防止 useMainProfile 时 profiles.values.first 撞上扩展 profile。\n"
+    "        if let profile = profiles[bundleIdentifier] ?? (context.useMainProfile ? profiles.values.first : nil) {"
+)
+s = s.replace(old, new, 1)
+open(p, 'w', encoding='utf-8').write(s)
+print('  ResignAppOperation.swift: 主 App profile 选取加固（B1ad-2）')
+PYAD2
+  grep -q 'TREENB_B1AD2' "$RESIGN_OP2" || { echo "FATAL[B1ad-2]: 校验失败" >&2; exit 13; }
+  ok "B1ad-2: 主 App profile 选取加固已注入"
+else
+  warn "B1ad-2: 未找到 $RESIGN_OP2，跳过"
+fi
+
 log "✅ 全部补丁执行完毕。下一步：xcodegen generate && 真机 Spike（docs/启动链改造设计.md §5）"
