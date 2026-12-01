@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "channel": "stable",
+  "bundleIdentifier": "com.openssai.app",
+  "displayName": "树应用",
+  "version": "1.4.13",
+  "systemVersion": "1.0.261201",
+  "build": "202612011302",
+  "minimumOSVersion": "15.0",
+  "releasedAt": "2026-12-01T13:14:38+08:00",
+  "mandatory": false,
+  "installMode": "resign_and_install",
+  "packageType": "unsigned_ipa",
+  "downloadUrl": "https://treenb.idoer.help/downloads/TreeNB-202612011302-unsigned.ipa",
+  "sha256": "3a8086c69976ae9581ed7164ed0639dd1f8ad5c397f340189e9c81a218bbf561",
+  "size": 21139580,
+  "releaseUrl": "https://github.com/SheldonJoO/TreeNB/releases/tag/v1.4.13",
+  "notes": [
+    "整页小组件背景改为原生磨砂玻璃：壁纸模糊透出但可辨认",
+    "修正 1.4.12 全透明与 1.4.11 纯黑块两种极端效果",
+    "保留轻黑压暗层，衬住白色文字同时保留玻璃质感",
+    "树应用图标解析与小组件统一，微信兼容页一键无插件隔离"
+  ]
+}
