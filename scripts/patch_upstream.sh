@@ -3960,6 +3960,39 @@ done
 ok "在线更新入口、Lockdown 持久状态、配对品牌 TXT 与自更新识别已就绪"
 
 # ---------------------------------------------------------------------------
+# C9. 自更新「闪退到桌面后不自动安装」修复
+# 现象：更新下载校验通过后 App 闪回桌面，但不安装；必须手动上划杀后台才装上。
+# 根因：handleSelfReinstallation 用 NSXPCConnection.suspend 做「软挂起」——进程
+#       只是被冻结、仍占着正在运行的 bundle，installation_proxy 无法替换自身，
+#       于是挂起。杀后台（进程真正终止）后安装才完成。
+# 修复：延迟后直接 exit(0) 真正终止进程，等效用户上划杀后台。此时安装请求已提交
+#       给系统守护进程，进程退出后系统完成覆盖安装；下次冷启由
+#       reconcileSelfReinstallationIfNeeded 恢复数据库。
+# ---------------------------------------------------------------------------
+log "C9. 自更新退出方式改为真正 exit(0)"
+python3 - "$INSTALL_OPERATION" <<'PYC9'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+if 'TreeNB[C9]' not in s:
+    old = '            await self.suspendToHomeScreen()\n'
+    new = '''            // TreeNB[C9]: soft suspend (NSXPCConnection.suspend) only freezes the
+            // process; installation_proxy cannot replace the running self bundle.
+            // A real exit(0) is required — equivalent to the user swiping the app
+            // away — so the OS completes the overwrite install. DB is restored by
+            // reconcileSelfReinstallationIfNeeded on next cold launch.
+            exit(0)
+'''
+    if old not in s:
+        raise SystemExit('FATAL[C9]: InstallAppOperation.suspendToHomeScreen 锚点未找到')
+    s = s.replace(old, new, 1)
+    open(p, 'w', encoding='utf-8').write(s)
+PYC9
+grep -q 'TreeNB\[C9\]' "$INSTALL_OPERATION" \
+  || { echo "FATAL[C9]: exit(0) 补丁未写入 $INSTALL_OPERATION" >&2; exit 4; }
+ok "自更新退出方式已改为真正 exit(0)"
+
+# ---------------------------------------------------------------------------
 # C4. 扩展包名跟随主 App 改名（真机 Mismatched bundle IDs 根因修复）
 # 现象：IXErrorDomain Code=2 "Failed to set app extension placeholders for <父包名>"
 #       "…does not match required prefix of <父包名>. for parent"
