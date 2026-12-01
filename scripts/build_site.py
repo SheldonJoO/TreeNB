@@ -17,6 +17,13 @@ ENGINE_SHA256 = "6c1911dd4a1f62f799c5e2147fc34ab121817511b6444c043dc9ffdfd8d1044
 ENGINE_URL = f"https://github.com/SheldonJoO/TreeNB/releases/download/v1.4.6/{ENGINE_NAME}"
 CANDIDATE_IPAS = (
     {
+        "name": "TreeNB-202612011411-unsigned.ipa",
+        "sha256": "ea2ac7a6414f3b2b46f861fc36721e9e3bc63a19f8bd5fd6df71c7ed7cbb1d46",
+        "size": 21139354,
+        "version": "1.0.261201",
+        "build": "202612011411",
+    },
+    {
         "name": "TreeNB-202612011302-unsigned.ipa",
         "sha256": "3a8086c69976ae9581ed7164ed0639dd1f8ad5c397f340189e9c81a218bbf561",
         "size": 21139580,
@@ -103,7 +110,7 @@ def main() -> None:
     parser.add_argument(
         "--ipa",
         type=Path,
-        default=ROOT / "build/TreeNB-202612011411-unsigned.ipa",
+        default=ROOT / "build/TreeNB-202612011532-unsigned.ipa",
     )
     parser.add_argument("--engine", type=Path, default=ROOT / "bootstrap" / ENGINE_NAME)
     parser.add_argument("--candidate-ipa", type=Path, action="append", required=True)

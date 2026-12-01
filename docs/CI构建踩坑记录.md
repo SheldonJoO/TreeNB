@@ -321,6 +321,11 @@ C10 能交付的是：切清晰外观 → 图1玻璃底 + 图2彩色图标；默
 是 iOS 18 API，Xcode26（iOS 26 SDK）就支持——不是 SDK 问题，是 C9 API 用错。且 workflow 里
 `-ld_classic` 切 Xcode27 会链接失败（踩过的坑），故不动构建链。
 
+**编译坑（C10 首次 CI 失败）**：`.widgetAccentedRenderingMode(.fullColor)` 是 **Image 专用**
+修饰符，必须写在 `.resizable()` 之后、`.scaledToFit()` **之前**——`.scaledToFit()` 返回
+`some View`，类型已擦除，后面再调就报 `no member 'widgetAccentedRenderingMode'`。
+正确顺序（WWDC 官方）：`Image(uiImage:).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFit()`。
+
 **冷启动视频启动页**（用户要求 logo 换视频，弃用 300KB 那个、用 379KB 的 480×480 电路树动画）：
 - 系统 LaunchScreen.storyboard 苹果硬性不能用视频 → 做 App 内视频覆盖层。
 - `Sources/Container/TNLaunchVideoView.swift`：AVPlayerLayer aspectFit 居中，背景抽帧色
