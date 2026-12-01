@@ -50,7 +50,31 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-path
           rustc --version
           cargo --version
-          rustup target list --installed | grep aarch64-apple-ios || rustup target add aarch64-apple-ios
+
+      # 对照实验 2026-12-02（一次只动一个变量）：
+      # CI 日志实测工具链：
+      #   2145（不崩）= Xcode16.4/iOS18.5 SDK + rustc 1.100.1 (20ddd0171 2026-11-25)
+      #   2313（FFI double-free 崩）= Xcode26.6/iOS26.5 SDK + rustc 1.100.0 (0ef1bc386 2026-11-09)
+      # 两版源码完全相同（最后提交 d4df78e 21:16，两包都在其后构建）。
+      # 本次只把 Rust 从 1.100.0 精确对齐到 2145 的 1.100.1，保留 iOS26 SDK + -ld_classic（保玻璃）。
+      # 若崩溃消失 → Rust patch 版本是根因；若仍崩 → 锁定 Xcode26/SDK/-ld_classic 层面。
+      - name: Pin Rust to 1.100.1 (FFI isolation experiment)
+        run: |
+          set -e
+          if command -v rustup >/dev/null 2>&1; then
+            rustup toolchain install 1.100.1 --profile minimal
+            rustup default 1.100.1
+          else
+            export RUSTUP_DIST_SERVER="https://mirrors.tuna.tsinghua.edu.cn/rustup"
+            export RUSTUP_UPDATE_ROOT="https://mirrors.tuna.tsinghua.edu.cn/rustup/rustup"
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o /tmp/rustup-init.sh
+            sh /tmp/rustup-init.sh -y --profile minimal --default-toolchain 1.100.1
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+          rustup target add aarch64-apple-ios
+          echo "=== pinned rustc (expect 1.100.1) ==="
+          rustc --version
+          cargo --version
 
       - name: Cache SPM packages
         uses: actions/cache@v4
