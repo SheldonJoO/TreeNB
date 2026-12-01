@@ -99,19 +99,12 @@ private func tnbExtraPortraitFamily() -> WidgetFamily? {
 
 struct TreeLaunchWidgetView: View {
     @Environment(\.widgetFamily) private var family
-    /// TreeNB[C9]: iOS 26/27 Liquid Glass。主屏选「清晰/色调」外观时系统用 accented
-    /// 模式重绘小组件，会移除我们画的 containerBackground 换成系统玻璃，并把内容染白。
-    /// 彩色底板在 accented 下会被拍成白块，所以该模式下改用玻璃友好的白色图标+文字。
-    // widgetRenderingMode 环境值是 iOS 16.0+；deployment target 15.0，故属性需标注可用性。
-    @available(iOS 16.0, *)
-    @Environment(\.widgetRenderingMode) private var renderingMode
+    /// TreeNB[C9]: iOS 26/27 Liquid Glass 是系统渲染的——主屏切「清晰/色调」外观后，
+    /// 系统用 accented 模式重绘：自动移除 containerBackground 换成原生玻璃，并把内容染白。
+    /// App 侧不检测模式（widgetRenderingMode 是 iOS 16+，target 15 用不了），
+    /// 只做两件兼容的事：containerBackground 给 clear；磁贴底板用半透明彩色，
+    /// accented 下系统染白也只是半透明白、不盖死玻璃，fullColor 下照常显示彩色。
     let entry: TreeLaunchEntry
-
-    /// accented（清晰/色调外观）下系统负责玻璃底板，内容必须自适配成白色。
-    private var isAccented: Bool {
-        if #available(iOS 16.0, *), renderingMode == .accented { return true }
-        return false
-    }
 
     /// 整页磁贴的彩色序列，模仿快捷指令整页面板那种彩色圆角按钮观感。
     private static let tileColors: [Color] = [
@@ -189,12 +182,12 @@ struct TreeLaunchWidgetView: View {
                 }
             }
         }
-        .modifier(WidgetBackground(glassFamily: isExtraPortrait, accented: isAccented))
+        .modifier(WidgetBackground(glassFamily: isExtraPortrait))
     }
 
     /// TreeNB[C9]: iOS 26/27 整页（4×6）视图。4 列圆角磁贴，铺满整页，图标 60pt 与主屏一致。
     /// fullColor（默认外观）：彩色磁贴 + clear 背景让壁纸透出；
-    /// accented（清晰/色调外观）：系统原生玻璃当底板，磁贴转白色描边、图标去色，由 WidgetBackground + isAccented 处理。
+    /// accented（清晰/色调外观）：系统原生玻璃当底板，半透明磁贴被染成半透明白、不盖住玻璃。
     private var extraPortraitView: some View {
         LazyVGrid(
             columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4),
@@ -219,12 +212,11 @@ struct TreeLaunchWidgetView: View {
                             .lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, minHeight: 100)
-                    // TreeNB[C9]: accented 下不画彩色底板——系统会把它染成白块盖住玻璃；
-                    // 用极淡白色描边勾出磁贴，让系统原生玻璃当底板透出来。
+                    // TreeNB[C9]: 半透明底板通吃两种外观——fullColor 下是彩色磁贴；
+                    // accented 下系统染白也只染成半透明白，不盖死系统玻璃。
                     .background(
-                        isAccented
-                            ? AnyView(Color.white.opacity(0.10).clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous)))
-                            : AnyView(Self.tileColors[idx % Self.tileColors.count].clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous)))
+                        Self.tileColors[idx % Self.tileColors.count].opacity(0.55)
+                            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 }
@@ -275,13 +267,13 @@ private struct WidgetBackground: ViewModifier {
     ///   其余 family 保持系统默认背景。
     /// 结论：玻璃由系统画，不由本 App 画——这是 C8 反复失败的根因。
     var glassFamily: Bool = false
-    var accented: Bool = false
 
     func body(content: Content) -> some View {
         if #available(iOS 17.0, *) {
             content.containerBackground(for: .widget) {
-                if accented || glassFamily {
-                    // accented 下系统忽略此值、替换为玻璃；fullColor 下 clear 让壁纸透出。
+                if glassFamily {
+                    // iOS 26/27：accented 下系统忽略此值、自动换成原生玻璃；
+                    // fullColor 下 clear 让壁纸透出。两者都不会再画死白/黑底。
                     Color.clear
                 } else {
                     Color(.systemBackground)
