@@ -220,6 +220,16 @@ if let profileParentID = mainProfile?.bundleIdentifier, !profileParentID.contain
 
 **教训**：静态校验全绿 ≠ 能装。同一根因（扩展 ID 前缀）已在首次侧载、自更新两条路径各爆一次；`parentID` 只能来自一次改名结果，禁止从描述文件反推。不要按路径分别打补丁。
 
+### 37. 签名/安装类修复无法靠 App 内更新自举（引导悖论，2026-12-01）
+
+**现象**：C4.1 修复后发布 1.4.11 / build 202612011055，真机自更新报的错误与 1.4.10 **一字不差**（`IXErrorDomain Code=2/8` Mismatched bundle IDs）。截图底部「当前构建：202611302216」。
+
+**根因**：App 内「关于 → 更新树 App」的完整链路是**当前已安装的 TreeNB 调用自己的 `ResignAppOperation` + SideSign 给新下载的 IPA 重签**，签名逻辑编译在**当前 App** 里，不来自新 IPA。用户当前构建 202611302216（1.4.9，早于 C4 提交 `22ca1a1`），因此无论新包里怎么修签名，用它自更新都是旧代码执行 → 必然复现同一错误。
+
+**结论（铁律）**：**签名/安装类修复无法靠 App 内更新自举**。要验证这类修复，必须先通过电脑侧载（或任何外部安装方式）把含修复的版本装成「当前 App」，之后自更新路径才会使用新逻辑。
+
+**验收前置检查**：真机测自更新前，先看「当前构建」是否已是含修复版本；否则测的是旧代码，结论无效。这不是补丁没写对，是测试路径本身不成立。
+
 ## 推送代码的正确姿势（本机）
 
 GitHub 连接器（`mcp__github`）的写工具被 GitHub App 权限挡住（`create_repository`/`push_files` 均 403 `Resource not accessible by integration`）。**改用本机 keychain 里的 PAT**：
