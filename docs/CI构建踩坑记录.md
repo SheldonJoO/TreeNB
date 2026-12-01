@@ -230,6 +230,28 @@ if let profileParentID = mainProfile?.bundleIdentifier, !profileParentID.contain
 
 **验收前置检查**：真机测自更新前，先看「当前构建」是否已是含修复版本；否则测的是旧代码，结论无效。这不是补丁没写对，是测试路径本身不成立。
 
+### 38. 树应用网格图标全是紫色方块 / 小组件底板不透明 / 微信闪退指引太深（C7，2026-12-01）
+
+**现象**（用户真机截图 + `.ips`）：
+1. App 内「树应用」网格：办大事/微信/一发/GuoApp 全是紫色圆角方块，只有万年历显示真实图标。
+2. iOS 27 整页小组件：彩色磁贴浮在一层深灰磨砂底板上，用户要的是图3那种原生透明、直接贴壁纸。
+3. 微信在树 App 内启动闪退：`TreeNB-2026-12-01-113229.ips`，build 202612011055，`EXC_BAD_ACCESS at 0x17`，thread 77，`std::string::operator=` ← WeChat 主二进制 offset 90831360 ← `__NSThread__start__`。
+
+**根因**：
+1. 图标：App 内 `IconLoader.icon(for:)` 只认安装期写入的 `app.iconPath`（ObjC `TNBGuestIconPath`），现代 IPA 图标多在 `Assets.car`，该字段取不到 png → Swift 落回 `Image(systemName:"app.fill").foregroundStyle(.tint)` 紫色占位。小组件写入端 `WidgetSettings.iconData` 走独立的多根扫描（`Documents/Applications` + 两个 AppGroup），所以图2 图标全对——两条链路不一致。
+2. 小组件：`WidgetBackground` 的整页分支用 `Rectangle().fill(Material.ultraThinMaterial)` + `Color.black.opacity(0.55)` 画了底板，不是真正的透明。
+3. 微信：崩溃帧 1/2 落在 WeChat 主二进制偏移而非某个 tweak dylib——LiveContainer 的 inline hook 把 hook 代码写进目标二进制执行区，栈上显示 WeChat image，所以不能据此断定"全是微信自身 bug"；实证上无插件隔离能绕过。但错误指引藏在「我的→错误对照」搜索里，用户找不到。
+
+**修复（提交 a13b41a + ed999f7）**：
+1. `IconLoader.icon(for:)`：iconPath 无效时回退到与小组件写入端同款的多根 + 同款候选名扫描，两条链路统一；NSCache key 不变。
+2. `WidgetBackground`：整页分支 `containerBackground` 改 `Color.clear`，iOS 15/16 兜底也改 clear，不画任何底板。
+3. `GuestCompatibilityView`：微信 bundle（`wechat`/`weixin`）且未隔离时，页首显示橙色警示 +「一键开启无插件兼容模式」按钮，直接调现有 `apply(true)`。`isKnownWeChat` 只认微信，不含 `tencent`（避免误伤 QQ）。
+
+**教训**：
+- 同一个功能在 App 内和小组件有两套实现时，**必须共享同一个解析函数**，否则必然出现"一边对一边错"。这次图标就是这样。
+- 崩溃栈里 image 显示为主程序不代表主程序自身 bug——inline hook 会把插件代码写进主程序执行区，要结合插件加载清单和隔离对照实验判断。
+- 对症的修复入口要放在用户会点的地方（详情页/兼容页），藏在搜索式帮助页里等于没修。
+
 ## 推送代码的正确姿势（本机）
 
 GitHub 连接器（`mcp__github`）的写工具被 GitHub App 权限挡住（`create_repository`/`push_files` 均 403 `Resource not accessible by integration`）。**改用本机 keychain 里的 PAT**：
