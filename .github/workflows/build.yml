@@ -12,7 +12,7 @@ name: TreeNB Build
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, develop, husk-integration]
   pull_request:
     branches: [main]
   workflow_dispatch:
