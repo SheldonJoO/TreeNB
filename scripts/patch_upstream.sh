@@ -119,7 +119,9 @@ log "A0.3 铺开屏 logo 视频资源 + 源码"
 if [ -f "$ROOT/config/LaunchVideo/launch.mp4" ]; then
   mkdir -p "$SSS/AltStore/Resources"
   cp "$ROOT/config/LaunchVideo/launch.mp4" "$SSS/AltStore/Resources/launch.mp4"
-  cp "$ROOT/Sources/Container/TNLaunchVideoView.swift" "$SSS/AltStore/TNLaunchVideoView.swift" 2>/dev/null || true
+  # 源码不要在这里单独拷：后面 C9 会把 Sources/Container/*.swift 统一拷进
+  # AltStore/TreeNB/Container/（主 target 自动编译）。重复拷会导致
+  # "Multiple commands produce TNLaunchVideoView.stringsdata" 链接失败。
   ok "开屏 logo 视频已注入（$(stat -f%z "$SSS/AltStore/Resources/launch.mp4" 2>/dev/null || echo '?') 字节）"
 else
   warn "缺少 config/LaunchVideo/launch.mp4，开屏降级为静态 logo"
