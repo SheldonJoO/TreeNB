@@ -2655,4 +2655,54 @@ else
   warn "B1k: 未找到 $ONBOARD，跳过文案归一"
 fi
 
+# ---------------------------------------------------------------------------
+# B1ac. 重签扩展 bundle ID 对齐 profile（修"找不到该应用的描述文件 / covers X but Y
+# would be signed as Y"）。
+#
+# 根因链（用户 2026-12-01 真机 + 源码逐行确认）：
+#   1) 用户「换 id 重签」勾选 appendTeamID，主 App ID = com.ueonkit.wannengli.VCXZ27F92H
+#   2) InfoPlistCustomizationCoreView.swift L138 明确把扩展排除在 appendTeamID 外
+#      （target.isExtension ? trimmed : ...），扩展 plist 写成 com.ueonkit.wannengli.Widgets
+#   3) FetchProvisioningProfilesOperation.provisionAndFetchProfile L149-162 给扩展注册
+#      profile 时 appendTeamID 生效 → profile 覆盖 com.ueonkit.wannengli.VCXZ27F92H.Widgets
+#   4) 签名时 AppBundle.bundleIdentifier（plist 的，无后缀）≠ profile.bundleIdentifier
+#      （带后缀）→ SideSign profile(for:) 匹配失败 → codesign 报 covers 不一致。
+#   用户「换 ID 也一样」正是因为 UI 永远不给扩展加 team 后缀。
+#
+# 修法：ResignAppOperation.prepare() 里，扩展的 CFBundleIdentifier 强制写成
+# profile.bundleIdentifier（profile 已被 Fetch 阶段按 appendTeamID 正确注册），
+# 不再用 appexBundleIds 里那份未加后缀的定制值。主 App 行为不变。
+# ---------------------------------------------------------------------------
+log "B1ac: 重签扩展 bundle ID 强制对齐 profile"
+RESIGN_OP="$SSS/SideStore/Core/Operations/PipelineOperations/ResignAppOperation.swift"
+if [ -f "$RESIGN_OP" ]; then
+  python3 - "$RESIGN_OP" <<'PYAC' || { echo "FATAL[B1ac]: 签名管线补丁失败" >&2; exit 13; }
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+old = "        let newBundleID = appexBundleIds[identifier] ?? profile.bundleIdentifier\n"
+if 'TREENB_B1AC' in s:
+    print('  ResignAppOperation.swift: B1ac 已注入（幂等），跳过')
+    sys.exit(0)
+if old not in s:
+    raise SystemExit('未找到 newBundleID 锚点，上游结构已变')
+new = (
+    "        // TREENB_B1AC: 扩展的 bundle ID 必须与其 profile 覆盖的 ID 完全一致。\n"
+    "        // 定制界面对扩展跳过了 appendTeamID，导致 plist 里是无后缀 ID，\n"
+    "        // 而 profile 是带 team 后缀的 ID → codesign 报 covers 不一致。\n"
+    "        // 主 App 保持原逻辑；扩展一律采用 profile.bundleIdentifier。\n"
+    "        let isAppExtension = (identifier != context.targetBundleIdentifier)\n"
+    "        let newBundleID = isAppExtension ? profile.bundleIdentifier\n"
+    "                                         : (appexBundleIds[identifier] ?? profile.bundleIdentifier)\n"
+)
+s = s.replace(old, new, 1)
+open(p, 'w', encoding='utf-8').write(s)
+print('  ResignAppOperation.swift: 扩展 bundle ID 已强制对齐 profile（B1ac）')
+PYAC
+  grep -q 'TREENB_B1AC' "$RESIGN_OP" || { echo "FATAL[B1ac]: 校验失败" >&2; exit 13; }
+  ok "B1ac: 扩展重签 ID 对齐 profile 已注入"
+else
+  warn "B1ac: 未找到 $RESIGN_OP，跳过（请人工检查签名管线）"
+fi
+
 log "✅ 全部补丁执行完毕。下一步：xcodegen generate && 真机 Spike（docs/启动链改造设计.md §5）"
