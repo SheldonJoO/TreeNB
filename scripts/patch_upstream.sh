@@ -111,6 +111,38 @@ PY
 ok "版本号已写：$TNB_SHORT ($TNB_STAMP)"
 
 # ---------------------------------------------------------------------------
+# A0.3 开屏 logo 视频：resources + Swift 源码 + ShellTabBar 注入。
+# 用户要的是系统 LaunchScreen 那种白底 + 88pt logo 版式，只是把静态 logo
+# 换成网站头像同款动画（无声音、logo 大小），不是全屏视频。
+# ---------------------------------------------------------------------------
+log "A0.3 铺开屏 logo 视频资源 + 源码"
+if [ -f "$ROOT/config/LaunchVideo/launch.mp4" ]; then
+  mkdir -p "$SSS/AltStore/Resources"
+  cp "$ROOT/config/LaunchVideo/launch.mp4" "$SSS/AltStore/Resources/launch.mp4"
+  cp "$ROOT/Sources/Container/TNLaunchVideoView.swift" "$SSS/AltStore/TNLaunchVideoView.swift" 2>/dev/null || true
+  ok "开屏 logo 视频已注入（$(stat -f%z "$SSS/AltStore/Resources/launch.mp4" 2>/dev/null || echo '?') 字节）"
+else
+  warn "缺少 config/LaunchVideo/launch.mp4，开屏降级为静态 logo"
+fi
+
+# 在 ShellTabBarController.viewDidLoad 里挂覆盖层（幂等）
+SHELL_LAUNCH="$SSS/AltStore/Shell/ShellTabBarController.swift"
+if [ -f "$SHELL_LAUNCH" ] && ! grep -q "TNLaunchVideoView" "$SHELL_LAUNCH"; then
+  python3 - "$SHELL_LAUNCH" <<'PY' || warn "ShellTabBar 视频注入失败，跳过"
+import re, sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+# viewDidLoad 的 super.viewDidLoad() 之后插入
+m = re.search(r'(override func viewDidLoad\(\)\s*\{\s*\n\s*super\.viewDidLoad\(\)\s*\n)', s)
+if not m:
+    raise SystemExit('未找到 viewDidLoad super 锚点')
+s = s[:m.end()] + '        TNLaunchVideoView.installIfNeeded(in: view)\n' + s[m.end():]
+open(p, 'w', encoding='utf-8').write(s)
+print('  ShellTabBarController.swift: 已注入 TNLaunchVideoView')
+PY
+fi
+
+# ---------------------------------------------------------------------------
 # A. TreeNewBee 侧：删除 openSSS-as-guest 的跳转分支
 # ---------------------------------------------------------------------------
 log "A. 删除 LC 侧的 openSSS 跳转分支"

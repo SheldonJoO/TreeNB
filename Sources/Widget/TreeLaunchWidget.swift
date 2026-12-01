@@ -57,6 +57,18 @@ struct TreeLaunchEntry: TimelineEntry {
 
 // MARK: - 点击封装：Link 深链（所有系统统一，上游真机验证方案）
 
+/// TREENB[B1ab]: 图标保原彩。widget 在 accented/fullColor 渲染模式下系统默认会把
+/// 图片染成单色（用户看到"图标全白"的元凶）。iOS 18+ 用 .fullColor 关掉染色，
+/// 且必须直接作用在 Image 上、在 scaledToFit 之前（否则类型变成 some View 报 no member）。
+@ViewBuilder
+private func launchIcon(_ img: UIImage) -> some View {
+    if #available(iOS 18.0, *) {
+        Image(uiImage: img).resizable().widgetAccentedRenderingMode(.fullColor)
+    } else {
+        Image(uiImage: img).resizable()
+    }
+}
+
 private struct LaunchLabel<Content: View>: View {
     let app: TNBWidgetAppEntry
     let content: Content
@@ -115,7 +127,7 @@ struct TreeLaunchWidgetView: View {
                             ZStack {
                                 AccessoryWidgetBackground()
                                 if let img = app.image {
-                                    Image(uiImage: img).resizable().scaledToFit().padding(8)
+                                    launchIcon(img).scaledToFit().padding(8)
                                 } else {
                                     Image(systemName: "tree.fill")
                                 }
@@ -147,7 +159,7 @@ struct TreeLaunchWidgetView: View {
     @ViewBuilder
     private func appIcon(_ app: TNBWidgetAppEntry) -> some View {
         if let img = app.image {
-            Image(uiImage: img).resizable().scaledToFit().frame(width: 32, height: 32)
+            launchIcon(img).scaledToFit().frame(width: 32, height: 32)
                 .clipShape(RoundedRectangle(cornerRadius: 7))
         } else {
             Image(systemName: "app.fill").frame(width: 32, height: 32)
@@ -165,7 +177,7 @@ private struct AppTile: View {
     private var tile: some View {
         VStack(spacing: 2) {
             if let img = app.image {
-                Image(uiImage: img).resizable().scaledToFit()
+                launchIcon(img).scaledToFit()
                     .frame(width: iconSize, height: iconSize)
                     .clipShape(RoundedRectangle(cornerRadius: iconSize * 0.2237))
             } else {
@@ -182,7 +194,11 @@ private struct AppTile: View {
 private struct WidgetBackground: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 17.0, *) {
-            content.containerBackground(for: .widget) { Color(.systemBackground) }
+            // TREENB[B1ab]: 全局透明。此前是 Color(.systemBackground) —— 默认外观渲染成
+            // 白底、深色外观渲染成黑底，只有系统"透明"外观才由系统补上玻璃材质。
+            // 改成 clear 后：透明外观仍是系统原生玻璃；默认/深色外观也不再画不透明底板，
+            // 直接透出主屏壁纸。所有 family 统一，不再按外观分支。
+            content.containerBackground(for: .widget) { Color.clear }
         } else { content }
     }
 }
