@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "channel": "beta",
+  "bundleIdentifier": "com.openssai.app",
+  "displayName": "🌲树应用",
+  "version": "1.4.17-beta.1",
+  "systemVersion": "1.0.261201",
+  "build": "202612012145",
+  "minimumOSVersion": "15.0",
+  "releasedAt": "2026-12-01T21:46:00+08:00",
+  "mandatory": false,
+  "installMode": "resign_and_install",
+  "packageType": "unsigned_ipa",
+  "downloadUrl": "https://github.com/SheldonJoO/TreeNB/releases/download/v1.4.17-beta.1/TreeNB-202612012145-unsigned.ipa",
+  "sha256": "baccd67c6d145d17f47ba58c16813aa2fa7e088f29e47fbbdb4e907819df5b31",
+  "size": 20885916,
+  "releaseUrl": "https://github.com/SheldonJoO/TreeNB/releases/tag/v1.4.17-beta.1",
+  "notes": [
+    "【先行版】回滚到视频 logo 干净基线，恢复透明玻璃小组件与彩色图标",
+    "撤掉 B1ac/B1ad 签名补丁，从根上关闭主 App team 后缀（appendTeamID=false）",
+    "关于页新增双更新通道：稳定版 / 先行版可随时切换",
+    "本版用于验证侧载扩展问题是否根治；稳定版仍为 1.4.15"
+  ]
+}
