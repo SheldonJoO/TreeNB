@@ -3,22 +3,22 @@
   "channel": "stable",
   "bundleIdentifier": "com.openssai.app",
   "displayName": "树应用",
-  "version": "1.4.12",
+  "version": "1.4.13",
   "systemVersion": "1.0.261201",
-  "build": "202612011149",
+  "build": "202612011302",
   "minimumOSVersion": "15.0",
-  "releasedAt": "2026-12-01T12:00:25+08:00",
+  "releasedAt": "2026-12-01T13:14:38+08:00",
   "mandatory": false,
   "installMode": "resign_and_install",
   "packageType": "unsigned_ipa",
-  "downloadUrl": "https://treenb.idoer.help/downloads/TreeNB-202612011149-unsigned.ipa",
-  "sha256": "b35d0fade34e01c6b259337e5a5990884360e35984fbeba742aa22a3a2d8fa8e",
-  "size": 21139286,
-  "releaseUrl": "https://github.com/SheldonJoO/TreeNB/releases/tag/v1.4.12",
+  "downloadUrl": "https://treenb.idoer.help/downloads/TreeNB-202612011302-unsigned.ipa",
+  "sha256": "3a8086c69976ae9581ed7164ed0639dd1f8ad5c397f340189e9c81a218bbf561",
+  "size": 21139580,
+  "releaseUrl": "https://github.com/SheldonJoO/TreeNB/releases/tag/v1.4.13",
   "notes": [
-    "修复树应用网格图标显示紫色占位块，图标解析与小组件统一",
-    "iOS 27 整页小组件改为原生透明，彩色磁贴直接贴在壁纸上",
-    "微信兼容页新增一键开启无插件模式，对症启动空引用闪退",
-    "自更新重签扩展包名前缀锁定，覆盖更新不新增第二个 App"
+    "整页小组件背景改为原生磨砂玻璃：壁纸模糊透出但可辨认",
+    "修正 1.4.12 全透明与 1.4.11 纯黑块两种极端效果",
+    "保留轻黑压暗层，衬住白色文字同时保留玻璃质感",
+    "树应用图标解析与小组件统一，微信兼容页一键无插件隔离"
   ]
 }

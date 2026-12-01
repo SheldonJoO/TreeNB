@@ -252,6 +252,22 @@ if let profileParentID = mainProfile?.bundleIdentifier, !profileParentID.contain
 - 崩溃栈里 image 显示为主程序不代表主程序自身 bug——inline hook 会把插件代码写进主程序执行区，要结合插件加载清单和隔离对照实验判断。
 - 对症的修复入口要放在用户会点的地方（详情页/兼容页），藏在搜索式帮助页里等于没修。
 
+### 39. 小组件背景反复做错：纯黑 → 全透明 → 才到磨砂玻璃（C8，2026-12-01）
+
+**现象**：用户要的是 iOS 27 整页小组件（快捷指令那种）背景——**壁纸透过一层磨砂玻璃显示：模糊、压暗，但轮廓看得见**。连做三版都不对：
+- 1.4.11：`Material.ultraThinMaterial` + `Color.black.opacity(0.55)` → 黑叠太重，玻璃被压成纯黑块，壁纸完全看不见。
+- 1.4.12（C7）：矫枉过正改成 `Color.clear` → 全透明，玻璃层没了，壁纸清晰透出但失去磨砂质感。
+- 1.4.13（C8）：`Material.ultraThinMaterial` + `Color.black.opacity(0.28)` → 轻黑只压暗不糊死，壁纸模糊透出，对齐原生。
+
+**根因**：把用户的话"原生透黑"误解成"全透明/纯黑"两个极端，没抓住重点是**玻璃材质（Material 模糊）**本身，黑色只是辅助压暗。用户原话三次纠正才定位：「重点不是黑，是透明玻璃效果」。
+
+**修复要点（下次记住）**：
+1. `containerBackground(for: .widget)` 里用 `ZStack { Rectangle().fill(Material.ultraThinMaterial); Color.black.opacity(0.28) }`；Material 是 ShapeStyle 不能当 View，必须 `Rectangle.fill` 承载。
+2. 黑色 opacity 控制在 **0.25~0.3**：既能衬住白色文字，又不糊死壁纸。0.55 太黑、0（clear）没玻璃。
+3. 用户对观感诉求的描述可能反反复复，**先看用户给的对照截图再动手**，不要凭"透黑/透明"字面猜；拿不准就复述理解让他确认，而不是连出两版让他挑。
+
+**验收**：真机看壁纸是否**模糊透出但可辨认**（不是纯黑块、不是全透明），彩色磁贴浮在玻璃上——对齐快捷指令整页组件。
+
 ## 推送代码的正确姿势（本机）
 
 GitHub 连接器（`mcp__github`）的写工具被 GitHub App 权限挡住（`create_repository`/`push_files` 均 403 `Resource not accessible by integration`）。**改用本机 keychain 里的 PAT**：
