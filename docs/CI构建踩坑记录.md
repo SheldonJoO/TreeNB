@@ -199,3 +199,37 @@ curl -X POST -H "Authorization: token $TOKEN" \
   https://api.github.com/repos/SheldonJoO/TreeNB/actions/workflows/build.yml/dispatches \
   -d '{"ref":"main","inputs":{"sign":"false","spike":"true"}}'
 ```
+
+## §42 换 id 重签后扩展报 "covers X but Y would be signed as Y"（B1ac，2026-12-01）
+
+现象：TreeNB 内「换 id 重签」万能历（com.ueonkit.wannengli）后安装失败：
+`Provisioning profile 'iOS Team Provisioning Profile: com.ueonkit.wannengli.VCXZ27F92H.Widgets' covers 'com.ueonkit.wannengli.VCXZ27F92H.Widgets' but 'com.ueonkit.wannengli.Widgets' would be signed as 'com.ueonkit.wannengli.Widgets'`。
+用户明确判断：不是服务器问题（profile 已取到=链路通），换 ID 也一样，是 TreeNB 重签管线没把扩展 bundle ID 改成 profile 那个带 team 后缀的 ID。**判断正确**。
+
+根因四步链（源码逐行确认，参与编译的是 `upstream/openSSS/SideStore/`，不是 `openSSS-src/`）：
+1. `InfoPlistCustomizationCoreView.swift:138`：`finalID = (appendTeamID && !teamID.isEmpty && !target.isExtension) ? base.teamID : (target.isExtension ? trimmed : base)` —— 扩展被明确排除在 appendTeamID 之外，plist 写成无后缀 `com.ueonkit.wannengli.Widgets`。
+2. `FetchProvisioningProfilesOperation.provisionAndFetchProfile:149-162`：appendTeamID 对扩展生效，`parentID = targetBundleID.teamID`，扩展 profile 覆盖 `com.ueonkit.wannengli.VCXZ27F92H.Widgets`。
+3. `ResignAppOperation.prepare:132`：`newBundleID = appexBundleIds[identifier] ?? profile.bundleIdentifier` —— 当定制值存在（无后缀）覆盖了 profile 的带后缀 ID。
+4. `CodeSignerAPI.signApp:77-82 profile(for:)`：`p.bundleIdentifier == app.bundleIdentifier` 匹配失败 → 兜底 `profiles.first` → codesign 报 covers 不一致。
+
+修法（patch B1ac）：`ResignAppOperation.prepare()` 里扩展（`identifier != context.targetBundleIdentifier`）的 `newBundleID` 强制取 `profile.bundleIdentifier`；主 App 保持原逻辑。一处改动，主 App 不受影响。
+
+经验：**换 id 重签的 team 后缀必须在主 App 与所有扩展间一致**。Apple 的 profile 是按完整 bundle ID 匹配的，plist 里差一个 team 后缀就签名失败。UI 层给扩展跳过 appendTeamID 是历史设计缺陷，签名管线是唯一能兜住的地方。
+
+## §43 自更新重签报 "profile only covers X and cannot sign the app extensions"（B1ad，2026-12-01）
+
+现象：TreeNB App 内自更新重签自己（com.openssai.app）时，安装报
+`Provisioning profile 'iOS Team Provisioning Profile: com.openssai.app.QHCJ29H4FD' only covers 'com.openssai.app.QHCJ29H4FD' and cannot sign the app extensions of 'com.openssai.app'. Register an App ID for each extension, or remove the app extensions.`
+用户判断：服务器即使正常响应，安装时这个错误也过不去——**判断正确**，这不是服务器响应问题，是签名管线把单一 profile 塞给扩展的硬伤。
+
+根因（源码逐行确认，编译源 upstream/openSSS/SideStore/）：
+1. `UserCustomizationOperation.swift:230-244`：`customizeProvisioningProfile` 开启时设 `context.overrideProvisioningProfile`（服务器/已分配的单一 profile）。
+2. `FetchProvisioningProfilesOperation.swift:37-49` override 分支：**无条件**把这一个 profile 同时塞给主 App 与所有扩展的 key。
+3. 该 profile 是精确 App ID（appendTeamID 后 `com.openssai.app.QHCJ29H4FD`），无法覆盖扩展 `com.openssai.app.QHCJ29H4FD.Widgets`。
+4. 设备安装时 installd 校验 profile 与扩展 bundle 的覆盖关系 → 必败。正常流程（无 override）扩展走 `provisionAndFetchProfile(parentAppBundle:)` 单独注册，override 分支恰恰跳过了它。
+
+修法（patch B1ad + B1ad-2）：
+- B1ad：override 分支区分两种情况——profile 含通配符 `*` → 保持原行为（一个 profile 签全家）；精确 ID → 扩展走正常 `provisionAndFetchProfile` 单独注册（先 `getAuthenticatedTeam()`），override 仅留给主 App。
+- B1ad-2：`ResignAppOperation.swift:61` 主 App profile 选取从 `useMainProfile ? profiles.values.first : profiles[bundleIdentifier]` 改为 `profiles[bundleIdentifier] ?? (useMainProfile ? profiles.values.first : nil)`——字典无序，`.first` 可能撞上扩展 profile。
+
+经验：**单一精确 profile 永远不能既签主 App 又签扩展**。AltStore/SideStore 的 useMainProfile 机制只对通配符 profile 成立；任何"override profile"路径都必须为扩展单独走注册流程，或保证 profile 本身是通配符。这条与 §42（换 id 重签 covers）是同一主题的两面：一个卡在 plist ID 没对齐 profile，一个卡在 profile 根本没覆盖扩展。

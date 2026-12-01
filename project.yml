@@ -141,8 +141,8 @@ targets:
     info:
       path: config/TreeNB-Info.plist
       properties:
-        CFBundleShortVersionString: "1.0.261127" # TNB_VERSION_STAMP
-        CFBundleVersion: "202611271039" # TNB_VERSION_STAMP
+        CFBundleShortVersionString: "1.0.261201" # TNB_VERSION_STAMP
+        CFBundleVersion: "202612012042" # TNB_VERSION_STAMP
         CFBundleDisplayName: 树应用
         CFBundleIdentifier: com.openssai.app
         CFBundleURLTypes:

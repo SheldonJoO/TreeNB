@@ -2655,4 +2655,119 @@ else
   warn "B1k: 未找到 $ONBOARD，跳过文案归一"
 fi
 
+# ---------------------------------------------------------------------------
+# S0. 「关于」页注入「更新树 App」入口（稳定版/先行版双通道）
+#
+# 用户要求：App 内更新要能在「关于」里直接进，且支持稳定版/先行版切换，
+# 以便像 12-01 玻璃拟态回退这种意外有缓冲。更新模块源码
+# （TNBAppUpdateStore.swift / TNBAppUpdateView.swift）由 C9 段统一拷进主 target。
+# 这里只改 AboutViewController 的表格数据，把入口放在第一行。
+# ---------------------------------------------------------------------------
+log "S0: 关于页注入「更新树 App」入口"
+if [ -f "$ABOUT" ]; then
+  python3 - "$ABOUT" <<'PYS0' || { echo "FATAL[S0]: 关于页更新入口注入失败" >&2; exit 15; }
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+if 'TNBAppUpdateView' in s:
+    print('  AboutViewController.swift: 更新入口已注入（幂等），跳过')
+    sys.exit(0)
+
+# 1) 枚举加 .updateApp（放最前）
+old = """    private enum Row: Int, CaseIterable
+    {
+        case licenses
+        case repository
+    }"""
+new = """    private enum Row: Int, CaseIterable
+    {
+        case updateApp
+        case licenses
+        case repository
+    }"""
+if old not in s:
+    raise SystemExit('S0: 未找到 Row 枚举锚点')
+s = s.replace(old, new, 1)
+
+# 2) cellForRow 的 switch 加 case（插在 switch 之后第一处）
+old = """        switch Row(rawValue: indexPath.row)
+        {
+        case .licenses:"""
+new = """        switch Row(rawValue: indexPath.row)
+        {
+        case .updateApp:
+            cell.configure(
+                iconSystemName: "arrow.down.circle", iconTint: ShellTheme.accentColor,
+                title: "更新树 App")
+        case .licenses:"""
+if old not in s:
+    raise SystemExit('S0: 未找到 cellForRow switch 锚点')
+s = s.replace(old, new, 1)
+
+# 3) didSelect 的 switch 加 case：present 更新页
+old = """        switch Row(rawValue: indexPath.row)
+        {
+        case .licenses:
+            navigationController?.pushViewController(ComponentLicensesViewController(), animated: true)"""
+new = """        switch Row(rawValue: indexPath.row)
+        {
+        case .updateApp:
+        {
+            let hosting = ShellHostingController(rootView: TNBAppUpdateView())
+            hosting.modalPresentationStyle = .formSheet
+            present(hosting, animated: true)
+        }
+        case .licenses:
+            navigationController?.pushViewController(ComponentLicensesViewController(), animated: true)"""
+if old not in s:
+    raise SystemExit('S0: 未找到 didSelect switch 锚点')
+s = s.replace(old, new, 1)
+
+open(p, 'w', encoding='utf-8').write(s)
+print('  AboutViewController.swift: 更新入口已注入（第一行，稳定版/先行版双通道）')
+PYS0
+  grep -q 'TNBAppUpdateView' "$ABOUT" || { echo "FATAL[S0]: 更新入口校验失败" >&2; exit 15; }
+  ok "S0: 关于页「更新树 App」入口已注入"
+else
+  echo "FATAL[S0]: 未找到 $ABOUT" >&2
+  exit 15
+fi
+
+# ---------------------------------------------------------------------------
+# S1. 撤掉主 App 的 team 后缀（appendTeamID = false）
+#
+# 根因（2026-12-01 真机实测）：上游 openSSS 默认 appendTeamID = true。
+# 「换 id 重签」时它把主 App bundle ID 拼成 com.xxx.XXXXXXXXXX，而扩展 ID
+# 保持不变（InfoPlistCustomizationCoreView 明确跳过扩展）。签名侧只给主 App
+# 发精确 App ID profile，安装时 installd 报：
+#   profile only covers com.xxx.XXXXXXXXXX and cannot sign the app extensions
+# 换账号、退版本都无效——后缀逻辑是上游默认值，一直在跑。
+#
+# 修法：默认值改 false，主 App 与扩展都用原始 bundle ID，各自注册各自的
+# 显式 App ID / profile，扩展才能被正确签上。此补丁每次构建重拉上游后自动
+# 打上；若锚点找不到则直接 FATAL，绝不静默产出带后缀的包。
+# ---------------------------------------------------------------------------
+log "S1: 撤掉主 App team 后缀（appendTeamID = false）"
+CTX="$SSS/SideStore/Core/Operations/OperationContexts.swift"
+if [ ! -f "$CTX" ]; then
+  echo "FATAL[S1]: 未找到 $CTX，无法撤后缀（上游结构已变？）" >&2
+  exit 14
+fi
+python3 - "$CTX" <<'PYS1' || { echo "FATAL[S1]: 撤后缀补丁失败" >&2; exit 14; }
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+if 'var appendTeamID: Bool = false' in s:
+    print('  OperationContexts.swift: appendTeamID 已为 false，跳过')
+    sys.exit(0)
+old = 'var appendTeamID: Bool = true'
+if old not in s:
+    raise SystemExit('未找到 appendTeamID 默认值锚点，上游结构已变')
+s = s.replace(old, 'var appendTeamID: Bool = false', 1)
+open(p, 'w', encoding='utf-8').write(s)
+print('  OperationContexts.swift: appendTeamID true -> false（主 App 不再拼 team 后缀）')
+PYS1
+grep -q 'var appendTeamID: Bool = false' "$CTX" || { echo "FATAL[S1]: 撤后缀校验失败" >&2; exit 14; }
+ok "S1: 主 App 后缀已撤掉（appendTeamID = false）"
+
 log "✅ 全部补丁执行完毕。下一步：xcodegen generate && 真机 Spike（docs/启动链改造设计.md §5）"

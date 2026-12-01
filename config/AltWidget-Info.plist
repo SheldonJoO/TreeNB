@@ -9,8 +9,8 @@
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
 	<key>CFBundlePackageType</key><string>APEX</string>
-	<key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
-	<key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>CFBundleShortVersionString</key><string>1.0.261201</string>
+	<key>CFBundleVersion</key><string>202612012042</string>
 	<key>MinimumOSVersion</key><string>16.0</string>
 	<key>NSExtension</key>
 	<dict>

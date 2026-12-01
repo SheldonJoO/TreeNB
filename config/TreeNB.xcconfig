@@ -32,3 +32,7 @@ LEGACY_LC_GROUP = group.com.kdt.livecontainer
 // —— 模块名（openSSS 引擎层叫 SideStore，保持不变以复用其依赖） ——
 OPENSSS_MODULE = SideStore
 LC_ENGINE_MODULE = LiveContainerShared
+
+// TreeNB 时间戳版本号（patch_upstream.sh A0.2 每次构建写入）
+MARKETING_VERSION = 1.0.261201
+CURRENT_PROJECT_VERSION = 202612012042
