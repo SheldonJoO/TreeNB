@@ -1638,10 +1638,14 @@ ok "B1o: 品牌全量统一已校验（.strings value / 赞助页 / 配对广播
 #   ④ TNBFlickerGuard / TreeLaunchOverlay 闪屏遮罩（额外 window 层）
 GLASS="$ROOT/Sources/Container/GlassChrome.swift"
 LOGVC_FREEZE="$SSS/AltStore/LaunchViewController.swift"
-grep -q 'TNB_GLASS_APPEARANCE_V2 installed' "$GLASS" \
-  || { echo "FATAL[B1p]: 玻璃 v2 基线被改动" >&2; exit 2; }
-grep -q 'backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterial)' "$GLASS" \
-  || { echo "FATAL[B1p]: 玻璃 v2 的 backgroundEffect 被改动（回 v3 会导致 iOS27 无玻璃）" >&2; exit 2; }
+grep -q 'TNB_GLASS_APPEARANCE_V2 installed (v4 manual blur)' "$GLASS" \
+  || { echo "FATAL[B1p]: 玻璃 v4 基线被改动" >&2; exit 2; }
+grep -q 'UIVisualEffectView(effect: UIBlurEffect' "$GLASS" \
+  || { echo "FATAL[B1p]: 玻璃 v4 手动 blur 丢失（v2/v3 系统渲染在 iOS27 旧SDK不出玻璃）" >&2; exit 2; }
+grep -q 'sendSubviewToBack' "$GLASS" \
+  || { echo "FATAL[B1p]: 玻璃 v4 的 sendSubviewToBack 丢失（会穿模压住标题）" >&2; exit 2; }
+grep -q 'heightAnchor.constraint(equalToConstant' "$GLASS" \
+  || { echo "FATAL[B1p]: 玻璃 v4 的高度锁丢失（blur 贴满 bar 会盖住大标题）" >&2; exit 2; }
 if grep -q 'installed (v3 liquid glass)' "$GLASS"; then
   echo "FATAL[B1p]: 玻璃 v3 实现重现（绑死 iOS26 SDK，旧链出包 iOS27 上玻璃全没）" >&2
   exit 2
@@ -2461,6 +2465,79 @@ else
   warn "AltWidgetBundle.swift 未改（文件缺失或已含 TreeLaunchWidget）"
 fi
 
+# B2w. 主屏小组件透明底板（2026-12-02 用户选「磨砂透明底板」）
+# ---------------------------------------------------------------------------
+# iOS 主屏 widget 想透出壁纸，唯一办法是 containerBackground 用 Color.clear，
+# 系统自动套磨砂玻璃底板。上游 ActiveApps 用不透明 LinearGradient、AppDetail
+# 用模糊图标背景，都不透。LockScreen 已是 Color.clear，不动。
+# 上游每次 CI 重新 clone，故必须在此 patch（不能直接改 upstream 树）。
+log "B2w. 主屏小组件透明底板"
+python3 - "$SSS" <<'PY'
+import sys, os, re
+sss = sys.argv[1]
+marker = 'TREENB_WIDGET_CLEAR_BG'
+
+# 1) ActiveAppsWidget：整个 containerBackground {...} 块换成 Color.clear
+p1 = os.path.join(sss, 'AltWidget/Widgets/ActiveAppsWidget.swift')
+if os.path.exists(p1):
+    s = open(p1, encoding='utf-8').read()
+    if marker not in s:
+        # 用大括号计数找 containerBackground 块的真正闭合，避免非贪婪截在 if 的 }。
+        start = s.find('.containerBackground(for: .widget)')
+        if start < 0:
+            sys.stderr.write('FATAL[B2w]: ActiveApps containerBackground 锚点未找到\n')
+            sys.exit(20)
+        brace = s.find('{', start)
+        depth = 0
+        end = -1
+        for i in range(brace, len(s)):
+            if s[i] == '{': depth += 1
+            elif s[i] == '}':
+                depth -= 1
+                if depth == 0:
+                    end = i + 1
+                    break
+        if end < 0:
+            sys.stderr.write('FATAL[B2w]: ActiveApps containerBackground 闭合未找到\n')
+            sys.exit(20)
+        s = (s[:start]
+             + '// %s: 磨砂透明底板，透出壁纸\n' % marker
+             + '        .containerBackground(for: .widget) { Color.clear }'
+             + s[end:])
+        open(p1, 'w', encoding='utf-8').write(s)
+        print('  ActiveAppsWidget.swift: containerBackground → Color.clear')
+    else:
+        print('  ActiveAppsWidget.swift: 已透明，跳过')
+else:
+    sys.stderr.write('FATAL[B2w]: 缺少 ActiveAppsWidget.swift\n'); sys.exit(21)
+
+# 2) AppDetailWidget：.widgetBackground(backgroundView(...)) 换成 Color.clear
+p2 = os.path.join(sss, 'AltWidget/Widgets/AppDetailWidget.swift')
+if os.path.exists(p2):
+    s = open(p2, encoding='utf-8').read()
+    if marker not in s:
+        pat = re.compile(
+            r'\.widgetBackground\(\s*backgroundView\([^)]*?\)\s*\)', re.S)
+        if not pat.search(s):
+            sys.stderr.write('FATAL[B2w]: AppDetail widgetBackground 锚点未找到\n')
+            sys.exit(22)
+        s = pat.sub(
+            '// %s: 磨砂透明底板，透出壁纸\n'
+            '        .widgetBackground(Color.clear)' % marker,
+            s, count=1)
+        open(p2, 'w', encoding='utf-8').write(s)
+        print('  AppDetailWidget.swift: widgetBackground → Color.clear')
+    else:
+        print('  AppDetailWidget.swift: 已透明，跳过')
+else:
+    sys.stderr.write('FATAL[B2w]: 缺少 AppDetailWidget.swift\n'); sys.exit(23)
+PY
+grep -q 'TREENB_WIDGET_CLEAR_BG' "$SSS/AltWidget/Widgets/ActiveAppsWidget.swift" \
+  || { echo "FATAL[B2w]: ActiveApps 透明 patch 未落地" >&2; exit 24; }
+grep -q 'TREENB_WIDGET_CLEAR_BG' "$SSS/AltWidget/Widgets/AppDetailWidget.swift" \
+  || { echo "FATAL[B2w]: AppDetail 透明 patch 未落地" >&2; exit 25; }
+ok "主屏小组件透明底板已注入（ActiveApps + AppDetail）"
+
 # B3. 把 TreeNB 新增源码拷贝进上游树（让 xcodegen 能统一编译，避免重复 target 源）
 log "C. 挂载 TreeNB 适配源码到上游树"
 mkdir -p "$SSS/AltStore/TreeNB/Container" "$SSS/AltStore/TreeNB/Routing" "$SSS/AltWidget/TreeNB"
@@ -2520,10 +2597,11 @@ ok "Widget Keychain service 已归一为 com.openssai.app.treeWidget"
 # E1. 全 App 液态玻璃（导航栏 + Tab 栏）
 # ---------------------------------------------------------------------------
 # 只改控件层，符合 HIG——玻璃不进内容层。
-# v1 用 swizzling 往 bar 里插自定义 UIVisualEffectView，真机穿模（blur 盖住
-# 大标题/内容）且 appearance 被清空后没有玻璃。v2 改用系统
-# UIBarAppearance.backgroundEffect = .systemUltraThinMaterial：由 UINavigationBar /
-# UITabBar 自己管理背景 blur，层级正确，iOS13~27 都有真实动态毛玻璃。
+# 真机证据：v2 系统 backgroundEffect 与 v3 原生 Liquid Glass 在 iOS27 旧SDK包上
+# 都不出玻璃；只有 v1 手动插 UIVisualEffectView 真机见过玻璃。v4 = v1 手动 blur
+# + 高度锁背景区 + sendSubviewToBack 修穿模（见 GlassChrome.swift）。
+# 本段负责把 ShellTabBar 的不透明 appearance 换成透明（让手动 blur 透出来），
+# 真正的玻璃由 E1.2 的 GlassChrome.install() swizzler + C9 的 GlassChrome.swift 完成。
 # 用 marker 幂等，锚点精确匹配，找不到直接 FATAL（不静默失败）。
 log "E1. 全 App 玻璃拟态（导航栏 + Tab 栏）"
 SHELL_GLASS="$SSS/AltStore/Shell/ShellTabBarController.swift"

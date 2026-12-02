@@ -546,12 +546,23 @@ fi
 echo "  Husk 翻译层校验通过（framework + ANGLE + 证书 + 加号入口 + AOT 转换 + APK 文档类型）"
 
 echo "==> [1.9/4] 校验全 App 玻璃与时间戳版本号"
-if ! grep -q 'backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterial)' Sources/Container/GlassChrome.swift; then
-  echo "致命错误: GlassChrome.swift 未使用系统 backgroundEffect 毛玻璃（v1 插子视图会穿模）。" >&2
+# v4（2026-12-02）：真机确认 v2 系统 backgroundEffect 在 iOS27 旧 SDK 包上不渲染，
+# v3 绑 SDK 更是玻璃全没。只有 v1 手动插 UIVisualEffectView 真机见过玻璃。
+# v4 = v1 手动 blur + 高度锁背景区(防穿模) + sendSubviewToBack(锁底层)。
+if ! grep -q 'UIVisualEffectView(effect: UIBlurEffect' Sources/Container/GlassChrome.swift; then
+  echo "致命错误: GlassChrome.swift 未用手动 UIVisualEffectView（v2/v3 系统渲染 iOS27 旧SDK不出玻璃）。" >&2
   exit 1
 fi
-if grep -q 'tnbGlassNavLayout\|insertSubview(blur' Sources/Container/GlassChrome.swift; then
-  echo "致命错误: GlassChrome.swift 仍含 swizzler/insertSubview 穿模实现。" >&2
+if ! grep -q 'sendSubviewToBack' Sources/Container/GlassChrome.swift; then
+  echo "致命错误: GlassChrome.swift 缺 sendSubviewToBack（blur 会穿模压住标题）。" >&2
+  exit 1
+fi
+if ! grep -q 'heightAnchor.constraint(equalToConstant' Sources/Container/GlassChrome.swift; then
+  echo "致命错误: GlassChrome.swift 缺高度锁（blur 贴满 bar 会盖住大标题）。" >&2
+  exit 1
+fi
+if grep -q 'TNB_GLASS_APPEARANCE_V2 installed (v3 liquid glass)' Sources/Container/GlassChrome.swift; then
+  echo "致命错误: GlassChrome.swift 仍为 v3（绑死 iOS26 SDK，iOS27 上玻璃全没）。" >&2
   exit 1
 fi
 if ! grep -q 'GlassChrome.install()' upstream/openSSS/AltStore/main.swift; then
