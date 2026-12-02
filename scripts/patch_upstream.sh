@@ -2864,43 +2864,53 @@ grep -q 'var appendTeamID: Bool = true' "$CTX" || { echo "FATAL[S1]: 后缀恢�
 ok "S1: team 后缀已恢复（appendTeamID = true，修 9401 多账号冲突）"
 
 # ---------------------------------------------------------------------------
-# S3. 【2026-12-02 恢复】配套 B1ac/B1ad/B1ad-2 —— 恢复 team 后缀后扩展签名必须对齐
+# S3. 【2026-12-02 二次翻案】保留 B1ad/B1ad-2，撤销 B1ac
 #
-# S1 恢复 appendTeamID=true 后，主 App 与扩展都带 team 后缀。但上游 UI 定制层
-# InfoPlistCustomizationCoreView.swift:138 明确把扩展排除在 appendTeamID 外
-# （target.isExtension ? trimmed），plist 里扩展写成无后缀 → 签名时 profile
-# （带后缀）与 plist ID（无后缀）不匹配 → §42 covers 不一致 / §43 cannot sign
-# extensions。这三段是 §44 之前验证过的修法，现随后缀一起恢复。
+# S1 恢复 appendTeamID=true 修 9401（App ID 全局唯一冲突）成立，保留。
+# 但 S3a(B1ac) 把扩展 ID 强制设成 profile.bundleIdentifier：重装自更新时
+# useMainProfile=true（DatabaseManager 从已装 App 扩展 entitlement 推断），
+# 扩展共用主 profile，其 bundleIdentifier 就是主 App ID
+# （com.openssai.app.VCXZ27F92H，无扩展子名）→ 扩展 ID 塌陷成主 App ID →
+# installd 报 "Mismatched bundle IDs" / Failed to set app extension
+# placeholders。1633 包真机两个场景（登录 B 重装、直接侧载）均复现。
+# 正解：撤销 B1ac，恢复上游原生 appexBundleIds[identifier] ?? profile.bundleIdentifier，
+# 由 PrepareAppExtensionBundleIDsOperation 生成 "主ID.扩展子名" 的正确 ID。
 # ---------------------------------------------------------------------------
 
-# S3a (B1ac): 扩展 bundle ID 强制对齐 profile
-log "S3a(B1ac): 重签扩展 bundle ID 对齐 profile"
+# S3a (B1ac2): 扩展 ID 用传入 identifier（带后缀+子名），不用 profile.bundleIdentifier
+#   真机 1633 包 Mismatched bundle IDs 根因：旧 B1ac 把扩展 ID 设成
+#   profile.bundleIdentifier；useMainProfile=true 时它是主 App ID（无子名）
+#   → 扩展 ID 塌陷成 com.openssai.app.TEAMID → installd 拒装。
+#   identifier 在 prepareAppBundle 里已按 targetBundleIdentifier 替换过，
+#   形如 com.openssai.app.TEAMID.AltWidgetExtension（保留子名），两种 profile
+#   模式（useMainProfile true/false）都正确。主 App 保持上游原生逻辑。
+log "S3a(B1ac2): 重签扩展 bundle ID 用带子名的 identifier"
 RESIGN_OP="$SSS/SideStore/Core/Operations/PipelineOperations/ResignAppOperation.swift"
 if [ -f "$RESIGN_OP" ]; then
-  python3 - "$RESIGN_OP" <<'PYAC' || { echo "FATAL[S3a]: 扩展对齐补丁失败" >&2; exit 13; }
+  python3 - "$RESIGN_OP" <<'PYAC2' || { echo "FATAL[S3a]: 扩展修正补丁失败" >&2; exit 13; }
 import sys
 p = sys.argv[1]
 s = open(p, encoding='utf-8').read()
-if 'TREENB_B1AC' in s:
-    print('  ResignAppOperation.swift: B1ac 已注入（幂等），跳过')
+if 'TREENB_B1AC2' in s:
+    print('  ResignAppOperation.swift: B1ac2 已注入（幂等），跳过')
     sys.exit(0)
 old = "        let newBundleID = appexBundleIds[identifier] ?? profile.bundleIdentifier\n"
 if old not in s:
     raise SystemExit('未找到 newBundleID 锚点，上游结构已变')
 new = (
-    "        // TREENB_B1AC: 扩展 ID 必须与 profile 覆盖的 ID 完全一致；\n"
-    "        // 定制界面对扩展跳过了 appendTeamID，plist 无后缀而 profile 带后缀。\n"
-    "        // 主 App 保持原逻辑；扩展一律采用 profile.bundleIdentifier。\n"
+    "        // TREENB_B1AC2: 扩展 ID 用传入 identifier（已按 team 后缀替换，\n"
+    "        // 保留扩展子名）；主 App 保持原生。绝不用 profile.bundleIdentifier，\n"
+    "        // useMainProfile=true 时它是主 App ID 无子名 → Mismatched bundle IDs。\n"
     "        let isAppExtension = (identifier != context.targetBundleIdentifier)\n"
-    "        let newBundleID = isAppExtension ? profile.bundleIdentifier\n"
+    "        let newBundleID = isAppExtension ? identifier\n"
     "                                         : (appexBundleIds[identifier] ?? profile.bundleIdentifier)\n"
 )
 s = s.replace(old, new, 1)
 open(p, 'w', encoding='utf-8').write(s)
-print('  ResignAppOperation.swift: 扩展 bundle ID 已对齐 profile（B1ac）')
-PYAC
-  grep -q 'TREENB_B1AC' "$RESIGN_OP" || { echo "FATAL[S3a]: 校验失败" >&2; exit 13; }
-  ok "S3a(B1ac): 扩展重签 ID 对齐 profile 已注入"
+print('  ResignAppOperation.swift: 扩展 bundle ID 改用带子名 identifier（B1ac2）')
+PYAC2
+  grep -q 'TREENB_B1AC2' "$RESIGN_OP" || { echo "FATAL[S3a]: 校验失败" >&2; exit 13; }
+  ok "S3a(B1ac2): 扩展 ID 用带子名 identifier 已注入（修 Mismatched bundle IDs）"
 else
   echo "FATAL[S3a]: 未找到 $RESIGN_OP" >&2; exit 13
 fi
