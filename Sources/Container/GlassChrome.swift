@@ -2,20 +2,21 @@
 //  GlassChrome.swift
 //  TreeNB
 //
-//  全 App 玻璃（导航栏 + Tab 栏）——v3：iOS 26/27 原生 Liquid Glass
+//  全 App 毛玻璃（导航栏 + Tab 栏）——v2（2026-12-02 从 v3 回退）
 //
-//  演进：
-//  v1 swizzling 往 bar 里插自定义 UIVisualEffectView → 真机穿模（层级压住标题/内容）。
-//  v2 改用 UIBarAppearance.backgroundEffect = UIBlurEffect(systemUltraThinMaterial)，
-//     不再穿模，但那是 iOS 13 老式毛玻璃，且在 iOS 26+ 上会【覆盖系统原生 Liquid Glass】，
-//     所以真机看不到 iOS 27 的玻璃质感。
-//  v3 按 Apple《 adopting Liquid Glass》与 iOS 26 适配实践：
-//     iOS 26+ 走透明 appearance、不设 backgroundEffect、不给自定义背景色，
-//     让 UINavigationBar / UITabBar 自己渲染原生 Liquid Glass（折射/高光/形变）；
-//     iOS 15~25 回退 v2 的 UIBlurEffect 毛玻璃，保持旧系统观感。
+//  v1 用 method swizzling 往 UINavigationBar / UITabBar 里 insertSubview
+//  挂自定义 UIVisualEffectView。真机出现「穿模」：自定义 blur 的 frame 跟随
+//  bar 的 layoutSubviews 变化，覆盖到大标题区域且层级压住标题/内容。
 //
-//  说明：UIBarAppearance.backgroundEffect 到 iOS 26 SDK 仍是 UIBlurEffect?，
-//        UIGlassEffect 继承 UIVisualEffect、不能直接赋值，故正解是「不覆盖、交给系统」。
+//  v2 不再碰 bar 的子视图层级，直接用系统 UIBarAppearance.backgroundEffect：
+//  UINavigationBar / UITabBar 自己按这个 effect 生成并管理背景 UIVisualEffectView，
+//  标题、按钮、内容都在正确层级之上，不会穿模；iOS 13~27 都有真实动态毛玻璃。
+//  不依赖 iOS 26 SDK 的 .glassEffect()，旧链(Xcode16.4/iOS18.5)即可编出玻璃。
+//
+//  v3（11-27，已撤销）曾改为「iOS26+ 不设 backgroundEffect、交给系统渲染原生
+//  Liquid Glass」，结果把玻璃绑死在 iOS26 SDK：旧链编出的包在 iOS27 上被当老 App，
+//  系统不放行，玻璃全没；而换 SDK 又会连带翻掉 Rust/签名链。
+//  2026-12-02 回退 v2，让玻璃与签名彻底解耦：旧链出毛玻璃，签名链不动。
 //
 
 import UIKit
@@ -35,37 +36,27 @@ enum GlassChrome {
             UITabBar.appearance().scrollEdgeAppearance = tab
         }
 
-        // 字面量进二进制，供 assemble_ipa.sh 校验玻璃实现已编入（保留 V2 key 兼容校验）。
-        NSLog("[TreeNB] TNB_GLASS_APPEARANCE_V2 installed (v3 liquid glass)")
+        // 字面量进二进制，供 assemble_ipa.sh 校验 v2 已编入。
+        NSLog("[TreeNB] TNB_GLASS_APPEARANCE_V2 installed")
     }
 
-    /// ShellTabBarController.makeNavigationBarAppearance() 也用这份 appearance，
+    /// ShellTabBarController.makeNavigationBarAppearance() 也用这份appearance，
     /// 避免它自己创建的 opaque appearance 覆盖全局设置。
     static func makeNavigationAppearance() -> UINavigationBarAppearance {
         let appearance = UINavigationBarAppearance()
         appearance.configureWithTransparentBackground()
-        // iOS 26+：不设 backgroundEffect / backgroundColor，系统原生 Liquid Glass 生效。
-        if #available(iOS 26.0, *) {
-            appearance.shadowColor = .clear
-        } else {
-            appearance.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterial)
-            appearance.backgroundColor = .clear
-            appearance.shadowColor = .clear
-        }
+        appearance.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterial)
+        appearance.backgroundColor = .clear
+        appearance.shadowColor = .clear
         return appearance
     }
 
     static func makeTabBarAppearance() -> UITabBarAppearance {
         let appearance = UITabBarAppearance()
         appearance.configureWithTransparentBackground()
-        // iOS 26+：transparent + nil 背景，让系统 Tab 栏渲染原生 Liquid Glass。
-        if #available(iOS 26.0, *) {
-            appearance.shadowColor = .clear
-        } else {
-            appearance.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterial)
-            appearance.backgroundColor = .clear
-            appearance.shadowColor = .clear
-        }
+        appearance.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterial)
+        appearance.backgroundColor = .clear
+        appearance.shadowColor = .clear
         return appearance
     }
 }

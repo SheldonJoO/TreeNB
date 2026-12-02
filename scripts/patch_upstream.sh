@@ -1638,8 +1638,14 @@ ok "B1o: 品牌全量统一已校验（.strings value / 赞助页 / 配对广播
 #   ④ TNBFlickerGuard / TreeLaunchOverlay 闪屏遮罩（额外 window 层）
 GLASS="$ROOT/Sources/Container/GlassChrome.swift"
 LOGVC_FREEZE="$SSS/AltStore/LaunchViewController.swift"
-grep -q 'TNB_GLASS_APPEARANCE_V2 installed (v3 liquid glass)' "$GLASS" \
-  || { echo "FATAL[B1p]: 玻璃 v3 基线被改动" >&2; exit 2; }
+grep -q 'TNB_GLASS_APPEARANCE_V2 installed' "$GLASS" \
+  || { echo "FATAL[B1p]: 玻璃 v2 基线被改动" >&2; exit 2; }
+grep -q 'backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterial)' "$GLASS" \
+  || { echo "FATAL[B1p]: 玻璃 v2 的 backgroundEffect 被改动（回 v3 会导致 iOS27 无玻璃）" >&2; exit 2; }
+if grep -q 'installed (v3 liquid glass)' "$GLASS"; then
+  echo "FATAL[B1p]: 玻璃 v3 实现重现（绑死 iOS26 SDK，旧链出包 iOS27 上玻璃全没）" >&2
+  exit 2
+fi
 grep -q 'TreeNB\[B1j\]' "$BOOTMGR" \
   || { echo "FATAL[B1p]: B1j VPN 防闪退丢失" >&2; exit 2; }
 if grep -q 'tnbForceFullScreen' "$SCENEDELEGATE"; then
@@ -1654,7 +1660,7 @@ fi
 if grep -q 'if false && !UserDefaults.standard.hasCompletedOnboarding' "$LOGVC_FREEZE"; then
   echo "FATAL[B1p]: 跳过引导页重新出现（新装会卡「正在启动」）" >&2; exit 2
 fi
-ok "B1p: 全屏 + 玻璃 v3 + B1j + 0419 启动链已冻结校验"
+ok "B1p: 全屏 + 玻璃 v2(不绑SDK) + B1j + 0419 启动链已冻结校验"
 
 # B1r. 顶栏二级菜单基线（2026-11-27 用户截图反馈：标题被挤成 Tree...）
 # ---------------------------------------------------------------------------
