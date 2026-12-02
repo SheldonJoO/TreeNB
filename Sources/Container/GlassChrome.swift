@@ -22,6 +22,11 @@ import ObjectiveC
 
 private let tnbGlassBlurTag = 20261125
 
+// 防重入门禁：attach() 内部的 setBackgroundImage / 约束激活 / sendSubviewToBack
+// 都会再次触发 bar 的 layoutSubviews；swizzler 因此会重进 attach，无限递归→主线程
+// 死锁→卡在启动页。此标志保证 attach 执行期间的重入直接返回，切断递归。
+private var tnbGlassAttaching = false
+
 private enum GlassChromeOnce {
     static let run: Void = {
         GlassChrome.swizzle(UINavigationBar.self, newSelectorName: "tnbGlassNavLayout")
@@ -74,10 +79,20 @@ enum GlassChrome {
     }
 
     fileprivate static func attach(to bar: UIView) {
+        // 防重入门禁：attach 内 setBackgroundImage / 约束激活 / sendSubviewToBack
+        // 都会再次触发 layoutSubviews；swizzler 重进 attach，无门禁则无限递归→
+        // 主线程死锁→卡在启动页。执行期间的重入直接返回，切断递归。
+        guard !tnbGlassAttaching else { return }
+        tnbGlassAttaching = true
+        defer { tnbGlassAttaching = false }
+
         let blur: UIVisualEffectView
+        let isNew: Bool
         if let existing = bar.viewWithTag(tnbGlassBlurTag) as? UIVisualEffectView {
             blur = existing
+            isNew = false
         } else {
+            isNew = true
             blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
             blur.tag = tnbGlassBlurTag
             blur.isUserInteractionEnabled = false
@@ -119,20 +134,25 @@ enum GlassChrome {
                 blur.topAnchor.constraint(equalTo: bar.topAnchor),
                 blur.heightAnchor.constraint(equalToConstant: CGFloat(bgHeight)),
             ])
+
+            // 清掉系统原生不透明背景，否则它盖在 blur 上面。
+            // 只在首次创建时做一次：setBackgroundImage / backgroundImage 会触发
+            // bar 重新 layout，若每次 layout 都做就是死循环的源头。
+            if let navigationBar = bar as? UINavigationBar {
+                navigationBar.isTranslucent = true
+                navigationBar.setBackgroundImage(UIImage(), for: .default)
+                navigationBar.shadowImage = UIImage()
+            } else if let tabBar = bar as? UITabBar {
+                tabBar.isTranslucent = true
+                tabBar.backgroundImage = UIImage()
+                tabBar.shadowImage = UIImage()
+            }
         }
 
-        // 关键②：每次 layout 后压到最底层，防止系统把 blur 顶到标题之上。
-        bar.sendSubviewToBack(blur)
-
-        // 清掉系统原生不透明背景，否则它盖在 blur 上面。
-        if let navigationBar = bar as? UINavigationBar {
-            navigationBar.isTranslucent = true
-            navigationBar.setBackgroundImage(UIImage(), for: .default)
-            navigationBar.shadowImage = UIImage()
-        } else if let tabBar = bar as? UITabBar {
-            tabBar.isTranslucent = true
-            tabBar.backgroundImage = UIImage()
-            tabBar.shadowImage = UIImage()
+        // 关键②：仅当 blur 不在最底层时才压回去（sendSubviewToBack 本身也会
+        // 触发 layout，无条件每次调用同样是死循环源头）。已在底层则跳过。
+        if bar.subviews.first !== blur {
+            bar.sendSubviewToBack(blur)
         }
     }
 }
