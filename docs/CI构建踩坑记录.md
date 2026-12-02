@@ -293,3 +293,35 @@ curl -X POST -H "Authorization: token $TOKEN" \
 - run `46702167583`，仅 workflow_dispatch 手动，**不推 stable/beta 任何通道**。
 - 判读：崩消失 → Rust patch 是根因，即可在 Xcode26 链稳定出玻璃包；仍崩 → 排除 Rust，锁定 Xcode26/SDK/-ld_classic，下一步做 `-ld_classic` 有无对照。
 - 出包按约定放 `~/Desktop/侧载测试/`，文件名带真实构建时间戳。
+
+---
+
+## §46. 签名流程"傻瓜化"重新设计（2026-12-02，commit 53993e1）
+
+### 用户诉求
+"重签/续签/证书/团队/吊销/切换/多ID/多设备太头疼，从第一次安装起全流程傻瓜化。"
+
+### 根因（不是 bug，是设计冲突）
+App 内 `CodeSignValidationFlow` 每次启动拿「当前登录 Apple ID」校验「首次安装的签名身份」，
+侧载场景天然不一致（电脑签名 vs 手机登录）→ 判 `differentTeam` → 弹「重签」→ 重签又撞
+9401（Bundle ID 全球被占）/ Active certificate missing（手机无私钥）/ 团队不一致 → 死循环。
+用户上一句"Apple ID 管理为什么在树 App 里"正是这个设计的副产物（B1v 把登录引导塞进重签失败提示）。
+
+### iOS 傻瓜化的物理上限（必须讲清，否则永远做不完）
+- 免费证书 7 天必过期，续期必须重装 App；**iOS 不允许 App 静默覆盖安装自己**（杀进程→等图标→用户重开）。
+- 换团队/换证书必然改变签名身份，这是 iOS 安全模型，无法隐藏。
+- 所以"完全零操作"不可能。可达成上限 = 零技术弹窗 + 全中文 + 账号证书一处看全 + 续签压到"点一下"。
+
+### 三处改动（只改展示/流程拦截，不碰签名流水线/bundleID/扩展/玻璃/FFI）
+- **R1**：`CodeSignValidationFlow.validateAndResignIfNeeded` 入口直接 `return false`——
+  首次安装身份即锁定，不再拿当前账号校验、不再弹重签窗。续签走「关于→更新树 App」重装。
+- **R2**：`ProfileViewController` 证书行 → `AppleIDsViewController`；`AppleIDsViewController`
+  .add 区加"证书管理"行（`tnbPushCertificates` + `ShellHostingController`），账号/团队/证书一处看全。
+- **R3**：新建 `SideStore/Core/TNBRuntimeErrorLocalizer.swift`，`tnbLocalizeRuntimeError()`
+  把运行时英文错误（证书/团队/网络/9401/0xe8008015）映射中文；SignInFlow/BackupRestore/Settings 的 alert 接入。
+- 已有基础设施：B1w 多 ID 保险库（登录即收编、切换不重登）、TNBAppUpdateStore 双通道重装。
+
+### 三验状态
+- ①源码落地：锚点全中（R1×1 / R2a×1 / R2b×3 / R3×4），bash -n 通过。✅
+- ②二进制编入：build.yml run `46775688118` 编译中（旧链 2145 基线，**不推任何通道**）。⏳
+- ③真机：待用户验证"启动不弹团队窗 / 报错中文 / 账号页证书入口"。
