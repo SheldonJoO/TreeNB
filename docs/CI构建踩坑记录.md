@@ -401,3 +401,23 @@ R5 证书视图之前已全用 `SwiftUI.Button` 规避，新建文件时漏了�
 1. **本 module 内任何 SwiftUI View 写 Button 必须用 `SwiftUI.Button` 全限定**——项目有 `class Button: UIButton` 全局遮蔽。
 2. 新建 SwiftUI 文件时，把用到的所有 SwiftUI 类型过一遍同名检查（`grep '^class\|^struct\|^enum <T>'`），有冲突一律全限定。
 3. patch 阶段 exit18 ≠ 编译阶段 exit65，两者用 annotation 的 exit code 区分：exit18=R4 补丁锚点，exit65=Swift 编译错误，去 annotations 找 `error:` 行。
+
+---
+
+## §50. 玻璃全没的真正层级：系统按 SDK 放行外观 + 账号跨重装设计（2026-12-02 10:25）
+
+### 玻璃全没（iOS 27 真机）
+现象：导航/Tab栏 + 图标 + Widget 透明全没。
+- 本地 IPA 铁证：`LC_BUILD_VERSION sdk 18.5`、`DTXcode 1640`、`DTSDKName iphoneos18.5` —— build.yml 写死 Xcode16.4，用 iOS18.5 SDK 编。
+- 苹果规则：**只有 iOS26+ SDK 重编的 App 才放行原生 Liquid Glass**，旧 SDK App 在 iOS27 上被当老 App，系统不上玻璃。
+- 解释力：图标/Widget 透明根本不归 GlassChrome 代码管，它们一起没 = 整个 App 没被放行，而非某段代码丢了。源码+符号在位≠生效（呼应 §47/§48 教训）。
+- 验证手段：派 `build-xcode27.yml`（手动触发隔离链，iOS27 SDK），只回答"换 SDK 玻璃回不回来"。**不要再用 build.yml 出玻璃验证包**。
+- 坑：dispatch 前必须先 push，否则 workflow 用旧 head（本次首次 dispatch 用了 fbebd3c 而非 d0c948d，重派才对）。
+
+### Apple ID 账号重装后还在（设计，非 bug）
+- `Sources/Container/TNBAccountVault.swift:13-16`：账号凭据存系统 Keychain，**iOS Keychain 跨 App 卸载/重装保留**（上游 AppDelegate 有注释印证）。这是"多账号免登录切换"的基础。
+- 真问题：界面没说明"账号跨重装保留"、没删除入口。已补（d0c948d）：橙字说明 + 「删除此账号」（接 vault 已有 `remove(accountID:)`）+ 确认弹窗。
+
+### 重装成功后引导删电脑旧版（R7）
+- R4 只在重装确认文案"说了一嘴"，没真弹窗。R7 改为：AppDelegate `reconcileSelfReinstallation` 确认重装（didSave）后写 `UserDefaults[TNBPendingDeleteOldBuildGuide]`，ContainerRootView `.task` 检测后弹中文引导并清 flag。
+- 覆盖安装保留沙盒/UserDefaults，flag 能跨重启；待真机验。
