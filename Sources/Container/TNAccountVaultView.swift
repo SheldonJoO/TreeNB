@@ -43,6 +43,7 @@ struct TNAccountVaultView: View {
     @State private var message = ""
     @State private var showMessage = false
     @State private var isBusy = false
+    @State private var pendingDeleteAccount: TNBAccountRecord?
 
     var body: some View {
         List {
@@ -50,6 +51,9 @@ struct TNAccountVaultView: View {
                 Text("每个 Apple ID 的账号、团队、证书和登录状态都独立保存在这台设备上。切换只做激活，不需要重新登录；电脑侧载用过的证书可以直接导入继续用，不会被吊销。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                Text("这些账号保存在系统钥匙串里，即使卸载重装 TreeNB 也依然存在——这是多账号免登录切换的设计，不是残留。装错账号或不再使用时，可在下方账号卡片里点「删除此账号」清掉。")
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
             }
 
             Section {
@@ -134,6 +138,16 @@ struct TNAccountVaultView: View {
         } message: {
             Text(message)
         }
+        .alert("删除账号", isPresented: Binding(get: { pendingDeleteAccount != nil },
+                                               set: { if !$0 { pendingDeleteAccount = nil } })) {
+            SwiftUI.Button("取消", role: .cancel) { pendingDeleteAccount = nil }
+            SwiftUI.Button("删除", role: .destructive) {
+                if let account = pendingDeleteAccount { deleteAccount(account) }
+                pendingDeleteAccount = nil
+            }
+        } message: {
+            Text("确定删除账号 \(pendingDeleteAccount?.email ?? "") 吗？\n\n这会从本机钥匙串移除该账号的凭据、团队和证书记录，不可恢复。如果还要用这个账号，请先用「导出账号配置」备份。当前正在使用的账号删除后会自动切到另一个账号。")
+        }
         .alert(passwordPromptTitle, isPresented: $showPasswordPrompt) {
             SecureField("密码", text: $importPassword)
             SwiftUI.Button("取消", role: .cancel) {}
@@ -215,6 +229,12 @@ struct TNAccountVaultView: View {
             } label: {
                 Label("为此 ID 导入 p12 证书", systemImage: "key.viewfinder")
             }
+
+            SwiftUI.Button(role: .destructive) {
+                pendingDeleteAccount = account
+            } label: {
+                Label("删除此账号", systemImage: "trash")
+            }
         } header: {
             HStack {
                 Text(account.email)
@@ -243,6 +263,21 @@ struct TNAccountVaultView: View {
         } catch {
             message = "切换失败：\(error.localizedDescription)"
             showMessage = true
+        }
+    }
+
+    private func deleteAccount(_ account: TNBAccountRecord) {
+        isBusy = true
+        Task {
+            defer { isBusy = false }
+            do {
+                try await TNBAccountVault.shared.remove(accountID: account.id)
+                message = "已删除账号 \(account.email)。"
+                showMessage = true
+            } catch {
+                message = "删除失败：\(error.localizedDescription)"
+                showMessage = true
+            }
         }
     }
 

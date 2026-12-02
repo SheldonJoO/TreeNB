@@ -3174,4 +3174,36 @@ grep -q 'TreeNB\[R6\]' "$ERRDOC" || { echo "FATAL[R6]: 错误文档未写入" >&
 #       TNRErrorDocView（R6a）已编入 App，可被关于页直接 present。
 ok "R6: 错误全中文 + 一键错误自查文档（TNRErrorDocView，入口在关于页）"
 
+# ---------- R7. 重装成功后写 flag，供 ContainerRootView 弹「删除电脑旧版」引导 ----------
+# 锚点经 CI 同款 raw + 链式状态(B1b只改文件头@UIApplicationMain，不碰此处)双重验证。
+APD="$SSS/AltStore/AppDelegate.swift"
+[ -f "$APD" ] || { echo "FATAL[R7]: 未找到 $APD" >&2; exit 21; }
+python3 - "$APD" <<'PYR7' || { echo "FATAL[R7]: 重装引导 flag 补丁失败" >&2; exit 21; }
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+if 'TreeNB[R7]' in s:
+    print('  R7 already present'); sys.exit(0)
+old = '''            if didSave {
+                Task {
+                    await WidgetDataManager.publishCurrentInstalledApps(in: context)
+                }
+            }'''
+new = '''            // TreeNB[R7]: 确认重装成功 → 写 flag，ContainerRootView 启动后弹「删除电脑旧版」引导。
+            // 只在本机 UserDefaults，重装后 App Group 容器保留，flag 能跨这次重启存活。
+            UserDefaults.standard.set(true, forKey: "TNBPendingDeleteOldBuildGuide")
+            if didSave {
+                Task {
+                    await WidgetDataManager.publishCurrentInstalledApps(in: context)
+                }
+            }'''
+if old not in s:
+    sys.stderr.write('FATAL[R7]: didSave 锚点未找到，上游结构已变\n'); sys.exit(21)
+s = s.replace(old, new, 1)
+open(p, 'w', encoding='utf-8').write(s)
+print('  R7 patched: 重装成功写删除旧版引导 flag')
+PYR7
+grep -q 'TreeNB\[R7\]' "$APD" || { echo "FATAL[R7]: 校验失败" >&2; exit 21; }
+ok "R7: 重装成功后引导删除电脑旧版（flag + ContainerRootView 弹窗）"
+
 log "✅ 全部补丁执行完毕。下一步：xcodegen generate && 真机 Spike（docs/启动链改造设计.md §5）"

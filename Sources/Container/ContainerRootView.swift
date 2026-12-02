@@ -23,6 +23,8 @@ struct ContainerRootView: View {
     @State private var showImportMenu = false
     @State private var showAPK = false
     @State private var showBootstrap = false
+    // TreeNB[R7]: 重装成功后引导删除电脑安装的旧版（flag 由 AppDelegate 重装检测写入）
+    @State private var showDeleteOldBuildGuide = false
 
     var body: some View {
         AdaptiveNavigation {
@@ -166,12 +168,26 @@ struct ContainerRootView: View {
             } message: {
                 Text(model.lastError ?? "")
             }
+            // TreeNB[R7]: 重装成功后弹引导——删除电脑安装的旧版，避免两个同名 App 混淆
+            .alert("重装完成 · 请删除电脑安装的旧版", isPresented: $showDeleteOldBuildGuide) {
+                SwiftUI.Button("我知道了") {
+                    UserDefaults.standard.set(false, forKey: "TNBPendingDeleteOldBuildGuide")
+                }
+            } message: {
+                Text("这次重装已经完成，签名身份已切换成功。\n\n为了不跟电脑上装的那个同名旧版混淆，建议现在把电脑（iTunes／爱思／Sideloadly 等）里安装的旧版 TreeNB 删掉，只保留手机上这个。\n\n旧版不删也不影响使用，但两个同名 App 容易点错、续签时也可能互相干扰。")
+            }
             .onReceive(NotificationCenter.default.publisher(
                 for: Notification.Name("TNBGuestDidExitNotification"))) { _ in
                     Task { await model.refresh() }
                 }
             .task {
                 await model.bootstrap()
+                // TreeNB[R7]: 检测重装成功 flag（AppDelegate 写入），弹删除旧版引导
+                if UserDefaults.standard.bool(forKey: "TNBPendingDeleteOldBuildGuide") {
+                    // 稍延迟，等界面稳定再弹，避免与启动流程抢 present
+                    try? await Task.sleep(nanoseconds: 600_000_000)
+                    showDeleteOldBuildGuide = true
+                }
             }
         }
     }
