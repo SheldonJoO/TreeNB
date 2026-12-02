@@ -2825,135 +2825,168 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# S1. 撤掉主 App 的 team 后缀（appendTeamID = false）
+# S1. 【2026-12-02 翻案】恢复 SideStore 原生 team 后缀（appendTeamID = true）
 #
-# 根因（2026-12-01 真机实测）：上游 openSSS 默认 appendTeamID = true。
-# 「换 id 重签」时它把主 App bundle ID 拼成 com.xxx.XXXXXXXXXX，而扩展 ID
-# 保持不变（InfoPlistCustomizationCoreView 明确跳过扩展）。签名侧只给主 App
-# 发精确 App ID profile，安装时 installd 报：
-#   profile only covers com.xxx.XXXXXXXXXX and cannot sign the app extensions
-# 换账号、退版本都无效——后缀逻辑是上游默认值，一直在跑。
+# 12-01 的 §44 判断错了：当时看到"换 id 重签"扩展签名失败（§42/§43），就
+# 把 appendTeamID 撤成 false，并把配套的 B1ac/B1ad 当"错误前提"删掉。
+# 12-02 真机三账号重装全报 9401 "com.openssai.app not available" 证明撤后缀
+# 才是根因：App ID 全局唯一，撤后缀后所有账号抢同一个 com.openssai.app，
+# 第一个注册后其他全冲突。截图铁证——安装侧是 com.openssai.app.UBKLUGLLLK
+# （带 team 后缀），注册侧却是 com.openssai.app（不带），两处分裂。
 #
-# 修法：默认值改 false，主 App 与扩展都用原始 bundle ID，各自注册各自的
-# 显式 App ID / profile，扩展才能被正确签上。此补丁每次构建重拉上游后自动
-# 打上；若锚点找不到则直接 FATAL，绝不静默产出带后缀的包。
+# SideStore 原生加 team 后缀本来就是多账号隔离机制（每账号独立 App ID）。
+# §42/§43 的扩展签名问题是 B1ac/B1ad 该管的，不是靠撤后缀解决。
+#
+# 修法：保留上游默认 true（不 patch），但强制校验——若发现 false 立即
+# FATAL，绝不静默产出撤后缀的包。配套恢复 B1ac/B1ad/B1ad-2 在下方 S3 段。
 # ---------------------------------------------------------------------------
-log "S1: 撤掉主 App team 后缀（appendTeamID = false）"
+log "S1: 恢复 team 后缀（保留上游 appendTeamID = true，多账号隔离）"
 CTX="$SSS/SideStore/Core/Operations/OperationContexts.swift"
 if [ ! -f "$CTX" ]; then
-  echo "FATAL[S1]: 未找到 $CTX，无法撤后缀（上游结构已变？）" >&2
+  echo "FATAL[S1]: 未找到 $CTX（上游结构已变？）" >&2
   exit 14
 fi
-python3 - "$CTX" <<'PYS1' || { echo "FATAL[S1]: 撤后缀补丁失败" >&2; exit 14; }
+python3 - "$CTX" <<'PYS1' || { echo "FATAL[S1]: 后缀恢复补丁失败" >&2; exit 14; }
 import sys
 p = sys.argv[1]
 s = open(p, encoding='utf-8').read()
-if 'var appendTeamID: Bool = false' in s:
-    print('  OperationContexts.swift: appendTeamID 已为 false，跳过')
+if 'var appendTeamID: Bool = true' in s:
+    print('  OperationContexts.swift: appendTeamID 已为 true（原生多账号隔离），跳过')
     sys.exit(0)
-old = 'var appendTeamID: Bool = true'
+old = 'var appendTeamID: Bool = false'
 if old not in s:
-    raise SystemExit('未找到 appendTeamID 默认值锚点，上游结构已变')
-s = s.replace(old, 'var appendTeamID: Bool = false', 1)
+    raise SystemExit('未找到 appendTeamID 锚点，上游结构已变')
+s = s.replace(old, 'var appendTeamID: Bool = true', 1)
 open(p, 'w', encoding='utf-8').write(s)
-print('  OperationContexts.swift: appendTeamID true -> false（主 App 不再拼 team 后缀）')
+print('  OperationContexts.swift: appendTeamID false -> true（恢复 team 后缀）')
 PYS1
-grep -q 'var appendTeamID: Bool = false' "$CTX" || { echo "FATAL[S1]: 撤后缀校验失败" >&2; exit 14; }
-ok "S1: 主 App 后缀已撤掉（appendTeamID = false）"
+grep -q 'var appendTeamID: Bool = true' "$CTX" || { echo "FATAL[S1]: 后缀恢复校验失败" >&2; exit 14; }
+ok "S1: team 后缀已恢复（appendTeamID = true，修 9401 多账号冲突）"
 
 # ---------------------------------------------------------------------------
-# S2. 修 9401 重装死循环（App ID 注册撞"已被占用"）
+# S3. 【2026-12-02 恢复】配套 B1ac/B1ad/B1ad-2 —— 恢复 team 后缀后扩展签名必须对齐
 #
-# 根因（2026-12-02 真机）：A 装机 / B 登录 → 吊销旧证书重装时，Apple 服务端
-# 状态有延迟窗口（刚吊销的证书/旧 App ID 还没释放）。registerAppID 里的
-# appIDs 有缓存（context.sharedContext.appIDs），fetchAppIDs 拿到的是旧列表，
-# 查不到目标 bundle ID → 调 addAppID → Apple 报 9401 "not available"。
-# 更糟：resolveProvisioningError 的 .retry 只 `continue`，缓存没清，用户每点
-# 一次"重试"都是拿旧列表再撞同一个 9401——死循环。
-#
-# 修法：在 addAppID 处加自适应重试——捕获 9401/not available/already exists
-# → 清空 appIDs 缓存 → 延迟等服务端同步（1s/2s/3s）→ 重新 fetchAppIDs →
-# 若同名 ID 已出现则复用，否则再 add。最多 4 次，仍失败才抛出原错误。
-# 只改这一处 App ID 注册，不碰签名流水线 / bundleID / 证书吊销逻辑 / 扩展。
+# S1 恢复 appendTeamID=true 后，主 App 与扩展都带 team 后缀。但上游 UI 定制层
+# InfoPlistCustomizationCoreView.swift:138 明确把扩展排除在 appendTeamID 外
+# （target.isExtension ? trimmed），plist 里扩展写成无后缀 → 签名时 profile
+# （带后缀）与 plist ID（无后缀）不匹配 → §42 covers 不一致 / §43 cannot sign
+# extensions。这三段是 §44 之前验证过的修法，现随后缀一起恢复。
 # ---------------------------------------------------------------------------
-log "S2: 修 9401 重装死循环（App ID 注册自适应重试 + 清缓存）"
-FETCHPROF="$SSS/SideStore/Core/Operations/PipelineOperations/FetchProvisioningProfilesOperation.swift"
-if [ ! -f "$FETCHPROF" ]; then
-  echo "FATAL[S2]: 未找到 $FETCHPROF（上游结构已变？）" >&2
-  exit 15
-fi
-python3 - "$FETCHPROF" <<'PYS2' || { echo "FATAL[S2]: 9401 重试补丁失败" >&2; exit 15; }
+
+# S3a (B1ac): 扩展 bundle ID 强制对齐 profile
+log "S3a(B1ac): 重签扩展 bundle ID 对齐 profile"
+RESIGN_OP="$SSS/SideStore/Core/Operations/PipelineOperations/ResignAppOperation.swift"
+if [ -f "$RESIGN_OP" ]; then
+  python3 - "$RESIGN_OP" <<'PYAC' || { echo "FATAL[S3a]: 扩展对齐补丁失败" >&2; exit 13; }
 import sys
 p = sys.argv[1]
 s = open(p, encoding='utf-8').read()
-MARK = 'TNB_APPID_9401_RETRY'
-if MARK in s:
-    print('  FetchProvisioningProfilesOperation.swift: 9401 重试已注入，跳过')
+if 'TREENB_B1AC' in s:
+    print('  ResignAppOperation.swift: B1ac 已注入（幂等），跳过')
     sys.exit(0)
-
-old = '''            self.debugLog("[FetchProvisioningProfiles] Calling DeveloperPortalProxy.shared.addAppID with name '\\(appIDName)' and identifier '\\(bundleIdentifier)'...")
-            let appID = try await DeveloperPortalProxy.shared.addAppID(name: appIDName, bundleIdentifier: bundleIdentifier, team: team)
-            self.context.sharedContext.appendAppID(appID)
-            self.debugLog("[FetchProvisioningProfiles] Successfully registered new App ID '\\(appID.bundleIdentifier)' on Apple portal.")
-            return appID'''
+old = "        let newBundleID = appexBundleIds[identifier] ?? profile.bundleIdentifier\n"
 if old not in s:
-    raise SystemExit('未找到 addAppID 锚点，上游结构已变')
-
-new = '''            // TNB_APPID_9401_RETRY: 吊销证书后 Apple 服务端状态延迟 + appIDs 缓存，
-            // 直接 addAppID 会撞 9401；清缓存重拉并复用同名 ID 才能解开死循环。
-            self.debugLog("[FetchProvisioningProfiles] Calling DeveloperPortalProxy.shared.addAppID with name '\\(appIDName)' and identifier '\\(bundleIdentifier)'...")
-            let appID = try await self.tnbAddAppIDWithRetry(name: appIDName, bundleIdentifier: bundleIdentifier, team: team, requiredAppIDs: requiredAppIDs)
-            self.context.sharedContext.appendAppID(appID)
-            self.debugLog("[FetchProvisioningProfiles] Successfully registered new App ID '\\(appID.bundleIdentifier)' on Apple portal.")
-            return appID'''
+    raise SystemExit('未找到 newBundleID 锚点，上游结构已变')
+new = (
+    "        // TREENB_B1AC: 扩展 ID 必须与 profile 覆盖的 ID 完全一致；\n"
+    "        // 定制界面对扩展跳过了 appendTeamID，plist 无后缀而 profile 带后缀。\n"
+    "        // 主 App 保持原逻辑；扩展一律采用 profile.bundleIdentifier。\n"
+    "        let isAppExtension = (identifier != context.targetBundleIdentifier)\n"
+    "        let newBundleID = isAppExtension ? profile.bundleIdentifier\n"
+    "                                         : (appexBundleIds[identifier] ?? profile.bundleIdentifier)\n"
+)
 s = s.replace(old, new, 1)
-
-# 在 private extension 里追加重试方法（放在 registerAppID 函数之后）
-helper = '''
-
-    // TNB_APPID_9401_RETRY helper
-    private func tnbAddAppIDWithRetry(name: String, bundleIdentifier: String, team: ALTTeam, requiredAppIDs: Int) async throws -> ALTAppID {
-        var lastError: Error? = nil
-        for attempt in 0..<4 {
-            do {
-                let appID = try await DeveloperPortalProxy.shared.addAppID(name: name, bundleIdentifier: bundleIdentifier, team: team)
-                debugLog("[FetchProvisioningProfiles] 9401-retry: registered new App ID on attempt \\(attempt + 1).")
-                return appID
-            } catch {
-                lastError = error
-                let msg = "\\(error.localizedDescription) \\((error as NSError).localizedFailureReason ?? "")".lowercased()
-                let isConflict = msg.contains("9401") || msg.contains("not available") || msg.contains("already exists")
-                debugLog("[FetchProvisioningProfiles] 9401-retry attempt \\(attempt + 1): isConflict=\\(isConflict) msg=\\(msg)")
-                guard isConflict, attempt < 3 else { throw error }
-
-                // 清缓存 + 等 Apple 服务端同步，再重新拉取 App ID 列表。
-                self.context.sharedContext.appIDs = nil
-                let delay = UInt64(1_000_000_000 * (attempt + 1))
-                try? await Task.sleep(nanoseconds: delay)
-                let refreshed = try await DeveloperPortalProxy.shared.fetchAppIDs(for: team)
-                self.context.sharedContext.appIDs = refreshed
-                if let existing = refreshed.first(where: { $0.bundleIdentifier.lowercased() == bundleIdentifier.lowercased() }) {
-                    debugLog("[FetchProvisioningProfiles] 9401-retry: reused existing App ID '\\(existing.bundleIdentifier)' on attempt \\(attempt + 1).")
-                    return existing
-                }
-                // 若免费账号 App ID 配额满（需先释放旧的），这里仅记录，交给下一轮继续尝试。
-                let available = max(0, Team.maximumFreeAppIDs - refreshed.count)
-                debugLog("[FetchProvisioningProfiles] 9401-retry attempt \\(attempt + 1): no matching ID, available=\\(available), required=\\(requiredAppIDs)")
-            }
-        }
-        throw lastError ?? OperationError.invalidParameters("Failed to register App ID after retries")
-    }
-'''
-# 插到 registerAppID 函数结束（updateFeatures 函数定义之前）
-anchor = '    func updateFeatures(for appID: ALTAppID, targetAppBundle: ALTApplication, team: ALTTeam) async throws -> ALTAppID {'
-if anchor not in s:
-    raise SystemExit('未找到 updateFeatures 锚点，无法插入 helper')
-s = s.replace(anchor, helper + '\n' + anchor, 1)
 open(p, 'w', encoding='utf-8').write(s)
-print('  FetchProvisioningProfilesOperation.swift: 9401 自适应重试已注入')
-PYS2
-grep -q 'TNB_APPID_9401_RETRY' "$FETCHPROF" || { echo "FATAL[S2]: 9401 重试未落地" >&2; exit 15; }
-ok "S2: 9401 重装死循环已修（清缓存 + 延迟重拉 + 复用同名 ID）"
+print('  ResignAppOperation.swift: 扩展 bundle ID 已对齐 profile（B1ac）')
+PYAC
+  grep -q 'TREENB_B1AC' "$RESIGN_OP" || { echo "FATAL[S3a]: 校验失败" >&2; exit 13; }
+  ok "S3a(B1ac): 扩展重签 ID 对齐 profile 已注入"
+else
+  echo "FATAL[S3a]: 未找到 $RESIGN_OP" >&2; exit 13
+fi
+
+# S3b (B1ad): override 精确 profile 时扩展单独注册
+log "S3b(B1ad): override 精确 profile 时扩展单独注册"
+FETCH_OP="$SSS/SideStore/Core/Operations/PipelineOperations/FetchProvisioningProfilesOperation.swift"
+if [ -f "$FETCH_OP" ]; then
+  python3 - "$FETCH_OP" <<'PYAD' || { echo "FATAL[S3b]: override 补丁失败" >&2; exit 13; }
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+if 'TREENB_B1AD' in s:
+    print('  FetchProvisioningProfilesOperation.swift: B1ad 已注入（幂等），跳过')
+    sys.exit(0)
+old = """            var profiles = [effectiveBundleId: overrideProfile]
+            if !self.context.useMainProfile, !appExtensions.isEmpty {
+                for appExtension in appExtensions {
+                    let updatedExtensionBundleId = appExtension.bundleIdentifier.replacingOccurrences(of: targetAppBundle.bundleIdentifier, with: effectiveBundleId)
+                    profiles[updatedExtensionBundleId] = overrideProfile
+                }
+            }"""
+if old not in s:
+    raise SystemExit('未找到 override 分支锚点，上游结构已变')
+new = """            var profiles = [effectiveBundleId: overrideProfile]
+            if !self.context.useMainProfile, !appExtensions.isEmpty {
+                if overrideProfile.bundleIdentifier.contains("*") {
+                    for appExtension in appExtensions {
+                        let updatedExtensionBundleId = appExtension.bundleIdentifier.replacingOccurrences(of: targetAppBundle.bundleIdentifier, with: effectiveBundleId)
+                        profiles[updatedExtensionBundleId] = overrideProfile
+                    }
+                } else {
+                    // TREENB_B1AD: 精确 App ID 的 override profile 无法覆盖扩展，
+                    // 为每个扩展走正常注册流程单独拿 profile，override 仅留主 App。
+                    self.debugLog("[FetchProvisioningProfiles] TREENB_B1AD exact-ID override; registering separate profiles for \\(appExtensions.count) extensions")
+                    let team = try await AuthManager.shared.getAuthenticatedTeam()
+                    try await withThrowingTaskGroup(of: (String, ALTProvisioningProfile).self) { group in
+                        for appExtension in appExtensions {
+                            group.addTask {
+                                let extProfile = try await self.provisionAndFetchProfile(for: appExtension, parentAppBundle: targetAppBundle, team: team)
+                                let updatedExtensionBundleId = appExtension.bundleIdentifier.replacingOccurrences(of: targetAppBundle.bundleIdentifier, with: effectiveBundleId)
+                                return (updatedExtensionBundleId, extProfile)
+                            }
+                        }
+                        for try await (bundleId, extProfile) in group {
+                            profiles[bundleId] = extProfile
+                        }
+                    }
+                }
+            }"""
+s = s.replace(old, new, 1)
+open(p, 'w', encoding='utf-8').write(s)
+print('  FetchProvisioningProfilesOperation.swift: 精确 override 时扩展单独注册（B1ad）')
+PYAD
+  grep -q 'TREENB_B1AD' "$FETCH_OP" || { echo "FATAL[S3b]: 校验失败" >&2; exit 13; }
+  ok "S3b(B1ad): override 扩展单独注册已注入"
+else
+  echo "FATAL[S3b]: 未找到 $FETCH_OP" >&2; exit 13
+fi
+
+# S3c (B1ad-2): 主 App profile 选取加固
+if [ -f "$RESIGN_OP" ]; then
+  python3 - "$RESIGN_OP" <<'PYAD2' || { echo "FATAL[S3c]: 主 App profile 加固失败" >&2; exit 13; }
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+if 'TREENB_B1AD2' in s:
+    print('  ResignAppOperation.swift: B1ad-2 已注入（幂等），跳过')
+    sys.exit(0)
+old = "        if let profile = context.useMainProfile ? profiles.values.first : profiles[bundleIdentifier] {"
+if old not in s:
+    raise SystemExit('未找到主 App profile 选取锚点，上游结构已变')
+new = (
+    "        // TREENB_B1AD2: 主 App 永远优先用自己 key 的 profile，\n"
+    "        // 防止 useMainProfile 时 profiles.values.first 撞上扩展 profile。\n"
+    "        if let profile = profiles[bundleIdentifier] ?? (context.useMainProfile ? profiles.values.first : nil) {"
+)
+s = s.replace(old, new, 1)
+open(p, 'w', encoding='utf-8').write(s)
+print('  ResignAppOperation.swift: 主 App profile 选取加固（B1ad-2）')
+PYAD2
+  grep -q 'TREENB_B1AD2' "$RESIGN_OP" || { echo "FATAL[S3c]: 校验失败" >&2; exit 13; }
+  ok "S3c(B1ad-2): 主 App profile 选取加固已注入"
+else
+  echo "FATAL[S3c]: 未找到 $RESIGN_OP" >&2; exit 13
+fi
 
 # ===========================================================================
 # R1/R2/R3（2026-12-02）—— 签名身份"首次安装锁定"重新设计
