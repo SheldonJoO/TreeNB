@@ -2921,7 +2921,7 @@ helper = '''
                 return appID
             } catch {
                 lastError = error
-                let msg = "\\(error.localizedDescription) \\(error.localizedFailureReason ?? "")".lowercased()
+                let msg = "\\(error.localizedDescription) \\((error as NSError).localizedFailureReason ?? "")".lowercased()
                 let isConflict = msg.contains("9401") || msg.contains("not available") || msg.contains("already exists")
                 debugLog("[FetchProvisioningProfiles] 9401-retry attempt \\(attempt + 1): isConflict=\\(isConflict) msg=\\(msg)")
                 guard isConflict, attempt < 3 else { throw error }
