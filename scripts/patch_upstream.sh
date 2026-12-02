@@ -3017,22 +3017,46 @@ s = open(p, encoding='utf-8').read()
 if 'TreeNB[R4]' in s:
     print('  R4 already present'); sys.exit(0)
 # 1) header/paragraphs 换成中文完整引导（现状→代价→自检→预期→删电脑版）
-old_block = '''        let header = NSLocalizedString("Signing certificate mismatch detected.", comment: "")
-        let paragraph1 = NSLocalizedString("To ensure you can continue using SideStore, \\nthe app must be reinstalled now using the new certificate. Otherwise, you will be unable to refresh or open SideStore once the old certificate expires.", comment: "")
-        let paragraph2 = NSLocalizedString("This reinstallation registers the new signature with the OS and will terminate SideStore. You can reopen SideStore immediately once reinstallation is completed.", comment: "")'''
-new_block = '''        // TreeNB[R4]: 中文完整重装引导（对齐 SideStore 原生重装闭环，只改展示）。
+# 关键：B1x(2225行) 在 R4 之前已把 paragraph2 从英文改成中文，B1v 改了失败弹窗。
+# 因此这里只锚 header+paragraph1 两行（二者未被前置补丁改动），
+# paragraph2 单独按「B1x改后」或「原始英文」两种写法分别替换，兼容两种链状态。
+head2_old = '''        let header = NSLocalizedString("Signing certificate mismatch detected.", comment: "")
+        let paragraph1 = NSLocalizedString("To ensure you can continue using SideStore, \\nthe app must be reinstalled now using the new certificate. Otherwise, you will be unable to refresh or open SideStore once the old certificate expires.", comment: "")'''
+head2_new = '''        // TreeNB[R4]: 中文完整重装引导（对齐 SideStore 原生重装闭环，只改展示）。
         let header = "签名身份已变更，需要用当前账号重装一次"
-        let paragraph1 = "检测到：这个 App 是账号 A 安装的，你现在登录的是账号 B。为了让 App 能正常续签、不频繁闪退，需要用账号 B 重新安装一次。\\n\\n注意：免费账号只有 1 张签名证书。重装会用 B 新建证书，可能吊销电脑端那张，影响电脑上签的其它 App。"
-        let paragraph2 = "重装会短暂闪退并回到桌面——这是正常的。等桌面图标重新出现后点开即可，之后会自动续签。\\n\\n重装成功后，请把电脑上安装的旧版本删掉，避免两个同名 App 混淆。"'''
-if old_block not in s:
-    raise SystemExit('R4: 未找到 header/paragraph 锚点')
-s = s.replace(old_block, new_block, 1)
+        let paragraph1 = "检测到：这个 App 是账号 A 安装的，你现在登录的是账号 B。为了让 App 能正常续签、不频繁闪退，需要用账号 B 重新安装一次。\\n\\n注意：免费账号只有 1 张签名证书。重装会用 B 新建证书，可能吊销电脑端那张，影响电脑上签的其它 App。"'''
+if head2_old not in s:
+    raise SystemExit('R4: 未找到 header+paragraph1 锚点')
+s = s.replace(head2_old, head2_new, 1)
+# paragraph2：兼容 B1x 已改（中文）/ 原始英文 两种状态
+p2_new = '    let paragraph2 = "重装会短暂闪退并回到桌面——这是正常的。等桌面图标重新出现后点开即可，之后会自动续签。\\n\\n重装成功后，请把电脑上安装的旧版本删掉，避免两个同名 App 混淆。"'
+p2_variants = [
+    '    let paragraph2 = NSLocalizedString("安装这一步会把新签名写入系统，TreeNB 会自动关闭——这是 iOS 的正常行为，不是闪退。等桌面上的图标出现后重新打开即可。", comment: "")',
+    '    let paragraph2 = NSLocalizedString("This reinstallation registers the new signature with the OS and will terminate SideStore. You can reopen SideStore immediately once reinstallation is completed.", comment: "")',
+]
+p2_done = False
+for p2_old in p2_variants:
+    if p2_old in s:
+        s = s.replace(p2_old, p2_new, 1)
+        p2_done = True
+        break
+if not p2_done:
+    raise SystemExit('R4: 未找到 paragraph2 锚点（B1x改后/原始英文都没有）')
 # 2) 按钮文案中文
 s = s.replace('let buttonTitle = isRevocationExpected ?\n            NSLocalizedString("Revoke and Resign Now", comment: "") :\n            NSLocalizedString("Resign Now", comment: "")',
               'let buttonTitle = isRevocationExpected ? "吊销旧证书并重装" : "用当前账号重装"')
 # 3) 重装失败弹窗中文 + 加"查解决方案"引导
-s = s.replace('let alertController = UIAlertController(title: NSLocalizedString("Failed to Resign SideStore", comment: ""), message: error.localizedFailureReason ?? error.localizedDescription, preferredStyle: .alert)',
-              'let alertController = UIAlertController(title: "重装失败", message: tnbLocalizeRuntimeError(error.localizedFailureReason ?? error.localizedDescription) + "\\n\\n可在「关于 TreeNB → 错误自查」查看解决办法。", preferredStyle: .alert)')
+# 兼容 B1v 已改（tnbLocalizedResignError）、B1v 未改（原始 error）两种 message 写法。
+alert_variants = [
+    ('let alertController = UIAlertController(title: NSLocalizedString("Failed to Resign SideStore", comment: ""), message: tnbLocalizedResignError(error.localizedFailureReason ?? error.localizedDescription), preferredStyle: .alert)',
+     'let alertController = UIAlertController(title: "重装失败", message: tnbLocalizedResignError(error.localizedFailureReason ?? error.localizedDescription) + "\\n\\n可在「关于 TreeNB → 错误自查」查看解决办法。", preferredStyle: .alert)'),
+    ('let alertController = UIAlertController(title: NSLocalizedString("Failed to Resign SideStore", comment: ""), message: error.localizedFailureReason ?? error.localizedDescription, preferredStyle: .alert)',
+     'let alertController = UIAlertController(title: "重装失败", message: tnbLocalizeRuntimeError(error.localizedFailureReason ?? error.localizedDescription) + "\\n\\n可在「关于 TreeNB → 错误自查」查看解决办法。", preferredStyle: .alert)'),
+]
+for a_old, a_new in alert_variants:
+    if a_old in s:
+        s = s.replace(a_old, a_new, 1)
+        break
 s = s.replace('UIAlertAction(title: NSLocalizedString("Try Again", comment: ""), style: .default',
               'UIAlertAction(title: "重试", style: .default')
 s = s.replace('UIAlertAction(title: NSLocalizedString("Resign Later", comment: ""), style: .cancel',
