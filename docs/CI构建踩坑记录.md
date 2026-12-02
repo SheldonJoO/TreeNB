@@ -421,3 +421,24 @@ R5 证书视图之前已全用 `SwiftUI.Button` 规避，新建文件时漏了�
 ### 重装成功后引导删电脑旧版（R7）
 - R4 只在重装确认文案"说了一嘴"，没真弹窗。R7 改为：AppDelegate `reconcileSelfReinstallation` 确认重装（didSave）后写 `UserDefaults[TNBPendingDeleteOldBuildGuide]`，ContainerRootView `.task` 检测后弹中文引导并清 flag。
 - 覆盖安装保留沙盒/UserDefaults，flag 能跨重启；待真机验。
+
+---
+
+## §51. Xcode 27 链编译失败：ring 汇编 vs ld_prime（2026-12-02 10:50）
+
+### 现象
+run 46794752169（d0c948d）跑25分钟 failure，Archive 第8步 exit code 1。玻璃能否回来未验证（无包）。
+
+### 根因
+`ld: multiple errors: address=0xFFFFFFFFFFFFEC48 not in any section in libidevice_ffi.a(...p521_jscalarmul.o)` → `clang: error: linker command failed`。
+Rust ring 0.17.14 预编译汇编 object 不被 Xcode 27.1 新链接器（ld_prime）接受。
+
+### workflow 已做的绕开（全失败）
+FLAGS=(-ld64 -Wl,-ld64 -ld_new -ld_classic "") 逐个重链，命中即停。但 job failure 且最后是空 flag（默认链接器）= 5 种全败。`-ld_classic` 已在 27.1 移除。
+坑：`tee build/xcodebuild-archive.log` 每次重试覆盖日志，最终日志只剩最后一次尝试，看不到前面 flag 的失败原因。
+
+### 未擅自处理
+改 Rust 编译链（升级 ring / 换汇编实现）影响签名、配对、定位等，属全局改动，必须有影响矩阵 + 用户拍板，不做"改一处坏一处"。
+
+### 拿日志方法（失败也有）
+artifact `TreeNB-xcode27-log`（Upload archive log 用 `if: always()`），非沙箱 curl 下载 `api.github.com/.../artifacts/{id}/zip`。annotations 只给 exit code，细节在日志 artifact 里。
