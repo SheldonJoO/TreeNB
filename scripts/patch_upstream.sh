@@ -3163,7 +3163,7 @@ struct TNRErrorDocView: View {
                 .padding(.vertical, 4)
             }
             .navigationTitle("错误自查")
-            .navigationBarItems(trailing: Button("完成") { dismiss() })
+            .navigationBarItems(trailing: SwiftUI.Button("完成") { dismiss() })
         }
     }
 }
