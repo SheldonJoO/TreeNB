@@ -325,3 +325,31 @@ App 内 `CodeSignValidationFlow` 每次启动拿「当前登录 Apple ID」校�
 - ①源码落地：锚点全中（R1×1 / R2a×1 / R2b×3 / R3×4），bash -n 通过。✅
 - ②二进制编入：build.yml run `46775688118` 编译中（旧链 2145 基线，**不推任何通道**）。⏳
 - ③真机：待用户验证"启动不弹团队窗 / 报错中文 / 账号页证书入口"。
+
+---
+
+## §47. 签名体系重构——对齐 SideStore 原生 + 完整引导（2026-12-02 08:30）
+
+### 用户最终方案（明确拍板）
+"用 SideStore 这套逻辑，补充两点：①重签改成引导重装，重装成功后及时引导删除电脑安装版。②证书管理要加，不仅要加还要把所有证书相关一并做完善。加入引导，所有错误弹窗中文化，一键错误文档查询错误并提供解决引导。整理以上思路就按这，重构。"
+
+### 关键认知纠正（这一路的翻案链）
+1. R1（取消校验 return false）**方向错误，已撤销**：A装机/B登录时关掉校验=无引导卡死。
+2. SideStore 官方源码实证（`CodeSignValidationFlow` + `CertificateProvisioningFlow` + `ResignAltStoreViewController`）：
+   - 它**不隐藏**身份不一致，检测到 mismatch → 弹重装向导 → 用新账号重装自己 → 身份切换。
+   - 证书**优先复用**（`:84-104` 按序列号匹配 active/运行内嵌证书），只有 portal 空/需换时才 `replaceCertificate`/`requestCertificate`——不每次新建，规避无谓吊销。
+   - Anisette 走 `https://ani.sidestore.io` 远程生成，手机自己能跟 Apple 后台通信，不依赖电脑。
+   - 首次安装途径随意（网页安装初心），App 内登录的账号是唯一身份来源。
+3. "A装B登录"本质 = 用 B 重装 App（身份 bootstrap 用完即弃），SideStore 已实现，缺的是**中文完整引导**。
+
+### 重构清单（R1撤销 + R4/R5/R6）
+- **R1 撤销**：不注入 return false，CodeSignValidationFlow 保持原生。
+- **R4 引导重装**：ResignAltStoreViewController 文案改中文分步（现状/代价/前置自检/预期/重开验证）；重装成功用已有 `reconcileSelfReinstallation` 机制 + 新增 flag，弹"删除电脑安装版"引导。
+- **R5 证书管理完善**：能力已完整（导入p12/pfx/der、激活/停用、吊销、删除、生成、私钥状态/导入），核心是把英文 UI 文案全汉化 + 入口顺（R2 已合并账号页）。
+- **R6 错误中文化+一键查询**：R3 的 tnbLocalizeRuntimeError 扩展覆盖全 App；每个错误弹窗加"查解决方案"按钮 → 内置错误文档（9401/0xe8008015/证书缺失/团队不一致/FFI等→中文说明+步骤）。
+- 已有基础设施：Anisette 远程、配对文件、后台自动续签、reconcileSelfReinstallation（重装成功检测）。
+
+### 弯路记录（避免重演）
+- "手机登录同ID重建证书"——理想主义，撤回：B无权进A的team；免费号重建会吊销旧证书+苹果服务端延迟窗口。
+- "搬p12到手机"——需手动，不傻瓜化。
+- SideStore 正解：不追求A=B，而是登录后用B重装切换身份，全程手机内闭环。

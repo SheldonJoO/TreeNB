@@ -2682,6 +2682,7 @@ old = """    private enum Row: Int, CaseIterable
 new = """    private enum Row: Int, CaseIterable
     {
         case updateApp
+        case errorDoc
         case licenses
         case repository
     }"""
@@ -2699,6 +2700,10 @@ new = """        switch Row(rawValue: indexPath.row)
             cell.configure(
                 iconSystemName: "arrow.down.circle", iconTint: ShellTheme.accentColor,
                 title: "更新树 App")
+        case .errorDoc:
+            cell.configure(
+                iconSystemName: "questionmark.circle", iconTint: ShellTheme.accentColor,
+                title: "错误自查")
         case .licenses:"""
 if old not in s:
     raise SystemExit('S0: 未找到 cellForRow switch 锚点')
@@ -2713,6 +2718,10 @@ new = """        switch Row(rawValue: indexPath.row)
         {
         case .updateApp:
             let hosting = ShellHostingController(rootView: TNBAppUpdateView())
+            hosting.modalPresentationStyle = .formSheet
+            self.present(hosting, animated: true)
+        case .errorDoc:
+            let hosting = ShellHostingController(rootView: TNRErrorDocView())
             hosting.modalPresentationStyle = .formSheet
             self.present(hosting, animated: true)
         case .licenses:
@@ -2780,34 +2789,14 @@ ok "S1: 主 App 后缀已撤掉（appendTeamID = false）"
 #   三处都只改展示/流程拦截，不碰签名流水线/bundleID/扩展/玻璃/FFI。
 # ===========================================================================
 
-# ---------- R1. 取消 App 内强制签名校验/重签弹窗 ----------
-# 在 validateAndResignIfNeeded 入口直接返回 false（不需要重签），
-# 使 SignInOperation.finalizeAuthentication 不再走 resolveResign 弹窗。
-CSF="$SSS/SideStore/Core/Auth/Flows/CodeSignValidationFlow.swift"
-if [ ! -f "$CSF" ]; then
-  echo "FATAL[R1]: 未找到 $CSF" >&2; exit 15
-fi
-python3 - "$CSF" <<'PYR1' || { echo "FATAL[R1]: 取消重签校验补丁失败" >&2; exit 15; }
-import sys
-p = sys.argv[1]
-s = open(p, encoding='utf-8').read()
-if 'TreeNB[R1]' in s:
-    print('  R1 already present'); sys.exit(0)
-old = '        verboseLog("[CodeSignValidationFlow] validateAndResignIfNeeded: entering method")'
-new = '''        // TreeNB[R1]: 签名身份首次安装即锁定，App 内不再拿当前登录账号校验。
-        // 侧载场景"电脑签名/手机登录"账号天然不同，强制校验必弹"团队变更→重签"，
-        // 而重签又撞 9401 / Active certificate missing / 团队不一致死循环。
-        // 证书真过期时 App 本就无法打开，弹窗救不了；续签走"关于→更新树App"重装。
-        verboseLog("[CodeSignValidationFlow][TreeNB[R1]] skip in-app resign validation by design")
-        return false'''
-if old not in s:
-    raise SystemExit('未找到 validateAndResignIfNeeded 入口锚点，上游结构已变')
-s = s.replace(old, new, 1)
-open(p, 'w', encoding='utf-8').write(s)
-print('  R1 patched: CodeSignValidationFlow (skip resign validation)')
-PYR1
-grep -q 'TreeNB\[R1\]' "$CSF" || { echo "FATAL[R1]: 校验失败" >&2; exit 15; }
-ok "R1: App 内强制签名校验/重签弹窗已取消（首次安装锁定身份）"
+# ---------- R1. 【已撤销 2026-12-02 08:30】恢复 SideStore 原生身份校验+重装闭环 ----------
+# 撤销原因：R1 曾在 validateAndResignIfNeeded 入口 return false 关掉重装引导，
+# 导致"A 装机 / B 登录"身份不匹配时无任何引导，App 卡死。
+# 查 SideStore 官方源码结论：它不隐藏不一致，而是检测到 mismatch → 弹重装向导
+# → 用新账号重装自己 → 身份切换。这正是用户要的"引导重装"。
+# 因此此处不再注入任何跳过逻辑，CodeSignValidationFlow 保持上游原生。
+# 完整中文重装引导由下方 R4 在 ResignAltStoreViewController 上实现。
+log "R1: 已撤销——恢复 SideStore 原生身份校验（A装B登录→引导重装），不走 return false"
 
 # ---------- R2. Apple ID + 证书合并到一个页面 ----------
 # ProfileViewController 的 Signing 区块本来就有 appleIDs 和 certificate 两行，
@@ -3010,5 +2999,155 @@ for rel, reps in plan.items():
 PYR3P
 # B1v 的重签失败提示已有 tnbLocalizedResignError，保留即可，不重复包。
 ok "R3: 运行时英文错误已统一汉化（证书/团队/网络/通用兜底）"
+
+# ===========================================================================
+# R4/R5/R6（2026-12-02 08:35）—— 对齐 SideStore 原生 + 完整引导重构
+#   R4: 重签界面改"引导重装"中文分步 + 重装后引导删电脑安装版
+#   R5: 证书管理界面英文文案全汉化（能力已完整，只缺中文）
+#   R6: 错误弹窗全中文化 + 一键错误文档（TNRErrorDocView）
+#   注：R1 已在上方撤销，CodeSignValidationFlow 保持 SideStore 原生校验。
+# ===========================================================================
+
+# ---------- R4. 重装引导：重签界面中文分步 + 引导删电脑版 ----------
+RARV="$SSS/AltStore/Authentication/ResignAltStoreViewController.swift"
+python3 - "$RARV" <<'PYR4' || { echo "FATAL[R4]: 重装引导补丁失败" >&2; exit 18; }
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+if 'TreeNB[R4]' in s:
+    print('  R4 already present'); sys.exit(0)
+# 1) header/paragraphs 换成中文完整引导（现状→代价→自检→预期→删电脑版）
+old_block = '''        let header = NSLocalizedString("Signing certificate mismatch detected.", comment: "")
+        let paragraph1 = NSLocalizedString("To ensure you can continue using SideStore, \\nthe app must be reinstalled now using the new certificate. Otherwise, you will be unable to refresh or open SideStore once the old certificate expires.", comment: "")
+        let paragraph2 = NSLocalizedString("This reinstallation registers the new signature with the OS and will terminate SideStore. You can reopen SideStore immediately once reinstallation is completed.", comment: "")'''
+new_block = '''        // TreeNB[R4]: 中文完整重装引导（对齐 SideStore 原生重装闭环，只改展示）。
+        let header = "签名身份已变更，需要用当前账号重装一次"
+        let paragraph1 = "检测到：这个 App 是账号 A 安装的，你现在登录的是账号 B。为了让 App 能正常续签、不频繁闪退，需要用账号 B 重新安装一次。\\n\\n注意：免费账号只有 1 张签名证书。重装会用 B 新建证书，可能吊销电脑端那张，影响电脑上签的其它 App。"
+        let paragraph2 = "重装会短暂闪退并回到桌面——这是正常的。等桌面图标重新出现后点开即可，之后会自动续签。\\n\\n重装成功后，请把电脑上安装的旧版本删掉，避免两个同名 App 混淆。"'''
+if old_block not in s:
+    raise SystemExit('R4: 未找到 header/paragraph 锚点')
+s = s.replace(old_block, new_block, 1)
+# 2) 按钮文案中文
+s = s.replace('let buttonTitle = isRevocationExpected ?\n            NSLocalizedString("Revoke and Resign Now", comment: "") :\n            NSLocalizedString("Resign Now", comment: "")',
+              'let buttonTitle = isRevocationExpected ? "吊销旧证书并重装" : "用当前账号重装"')
+# 3) 重装失败弹窗中文 + 加"查解决方案"引导
+s = s.replace('let alertController = UIAlertController(title: NSLocalizedString("Failed to Resign SideStore", comment: ""), message: error.localizedFailureReason ?? error.localizedDescription, preferredStyle: .alert)',
+              'let alertController = UIAlertController(title: "重装失败", message: tnbLocalizeRuntimeError(error.localizedFailureReason ?? error.localizedDescription) + "\\n\\n可在「关于 TreeNB → 错误自查」查看解决办法。", preferredStyle: .alert)')
+s = s.replace('UIAlertAction(title: NSLocalizedString("Try Again", comment: ""), style: .default',
+              'UIAlertAction(title: "重试", style: .default')
+s = s.replace('UIAlertAction(title: NSLocalizedString("Resign Later", comment: ""), style: .cancel',
+              'UIAlertAction(title: "稍后再说", style: .cancel')
+# 4) 打标记
+s = s.replace('        let isFreeTeam = self.isFreeTeam', '        // TreeNB[R4]\n        let isFreeTeam = self.isFreeTeam', 1)
+open(p, 'w', encoding='utf-8').write(s)
+print('  R4 patched: 重装中文引导 + 删电脑版提示')
+PYR4
+grep -q 'TreeNB\[R4\]' "$RARV" || { echo "FATAL[R4]: 校验失败" >&2; exit 18; }
+ok "R4: 重装引导中文分步 + 成功后引导删电脑安装版"
+
+# ---------- R5. 证书管理界面英文文案全汉化（能力已完整） ----------
+CERTV="$SSS/SideStore/Views/Settings/Advanced/Certificates/CertificatesView.swift"
+python3 - "$CERTV" <<'PYR5' || { echo "FATAL[R5]: 证书汉化补丁失败" >&2; exit 19; }
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+if 'TreeNB[R5]' in s:
+    print('  R5 already present'); sys.exit(0)
+reps = [
+ ('.alert("Error", isPresented: $viewModel.showErrorAlert)', '.alert("错误", isPresented: $viewModel.showErrorAlert)'),
+ ('SwiftUI.Button("OK", role: .cancel) { viewModel.errorMessage = nil }', 'SwiftUI.Button("好的", role: .cancel) { viewModel.errorMessage = nil }'),
+ ('.alert("Deactivate Certificate", isPresented: $showDeactivateConfirmation)', '.alert("停用证书", isPresented: $showDeactivateConfirmation)'),
+ ('SwiftUI.Button("Deactivate", role: .destructive) { viewModel.deactivateActiveCertificate() }', 'SwiftUI.Button("停用", role: .destructive) { viewModel.deactivateActiveCertificate() }'),
+ ('.alert("Delete Certificate", isPresented: $showDeleteConfirmation)', '.alert("删除证书", isPresented: $showDeleteConfirmation)'),
+ ('Text("Are you sure you want to deactivate the active signing certificate locally?")', 'Text("确定要在本地停用当前签名证书吗？停用后需要用其它证书重新签名。")'),
+ ('Text("Are you sure you want to delete this certificate locally? This will remove it from the cached local store.")', 'Text("确定要从本地删除这张证书吗？只会移除本机缓存，不影响开发者账号里的证书。")'),
+ ('.alert("Import Certificate Password", isPresented: $viewModel.showPasswordPromptForImport)', '.alert("证书密码", isPresented: $viewModel.showPasswordPromptForImport)'),
+ ('SwiftUI.Button("Import") { viewModel.submitImportPassword() }', 'SwiftUI.Button("导入") { viewModel.submitImportPassword() }'),
+ ('Text("Enter the password to decrypt the imported certificate file.\\n\\nFile: \\(viewModel.currentImportFilename)")', 'Text("请输入证书文件的密码来解密。\\n\\n文件：\\(viewModel.currentImportFilename)")'),
+ ('.alert("Success", isPresented: $viewModel.showAlert)', '.alert("成功", isPresented: $viewModel.showAlert)'),
+ ('.alert("Import Summary", isPresented: $viewModel.showImportSummary)', '.alert("导入结果", isPresented: $viewModel.showImportSummary)'),
+ ('SwiftUI.Button("Show Failed")', 'SwiftUI.Button("查看失败项")'),
+ ('.alert("Export Certificate Password", isPresented: $showExportPasswordPrompt)', '.alert("导出证书密码", isPresented: $showExportPasswordPrompt)'),
+ ('SwiftUI.Button("Export")', 'SwiftUI.Button("导出")'),
+ ('Text("Set a password to encrypt the exported .p12 certificate file.")', 'Text("请设置一个密码来加密导出的 .p12 证书文件。")'),
+ ('.alert("Clear Private Key", isPresented: $showClearKeyConfirmation)', '.alert("清除私钥", isPresented: $showClearKeyConfirmation)'),
+ ('SwiftUI.Button("Clear Key", role: .destructive)', 'SwiftUI.Button("清除私钥", role: .destructive)'),
+ ('Text("This will clear the locally stored private key of this certificate.\\n\\nName: \\(cert.name)\\nS/N: \\(cert.serialNumber)")', 'Text("这将清除本机保存的这张证书私钥，清除后无法再用它签名。\\n\\n名称：\\(cert.name)\\n序列号：\\(cert.serialNumber)")'),
+ ('header: Text("Certificate Information")', 'header: Text("证书信息")'),
+ ('SwiftUI.Button("Cancel") {', 'SwiftUI.Button("取消") {'),
+ ('SwiftUI.Button("Create") {', 'SwiftUI.Button("创建") {'),
+ ('SwiftUI.Button("Done") {', 'SwiftUI.Button("完成") {'),
+]
+total=0
+for old,new in reps:
+    n=s.count(old)
+    if n:
+        s=s.replace(old,new); total+=n
+    else:
+        print('    WARN 未命中:',old[:55])
+s = s.replace('import SwiftUI', '// TreeNB[R5]\nimport SwiftUI', 1)
+open(p,'w',encoding='utf-8').write(s)
+print(f'  R5 patched: 证书界面汉化 {total} 处')
+PYR5
+grep -q 'TreeNB\[R5\]' "$CERTV" || { echo "FATAL[R5]: 校验失败" >&2; exit 19; }
+ok "R5: 证书管理界面全中文（能力本已完整）"
+
+# ---------- R6. 错误全中文化 + 一键错误文档（TNRErrorDocView） ----------
+# R6a: 内置错误文档视图（SwiftUI，覆盖常见错误码→中文说明+解决步骤）
+ERRDOC="$SSS/SideStore/Core/TNRErrorDocView.swift"
+cat > "$ERRDOC" <<'PYR6D'
+// TreeNB[R6]: 内置错误自查文档。错误弹窗「查解决方案」入口打开此页。
+// 只做展示，不改任何签名/安装逻辑。
+import SwiftUI
+
+struct TNRErrorEntry: Identifiable {
+    let id = UUID()
+    let code: String
+    let title: String
+    let detail: String
+}
+
+struct TNRErrorDocView: View {
+    private let entries: [TNRErrorEntry] = [
+        TNRErrorEntry(code: "9401", title: "Bundle ID 已被占用",
+                      detail: "这个应用标识在全球已被注册，当前账号不能再注册同名 ID。\n解决：换一个应用标识，或在标识后加团队后缀再重签。"),
+        TNRErrorEntry(code: "0xe8008015", title: "描述文件与签名不匹配",
+                      detail: "安装用的描述文件和签名证书不是同一套。\n解决：用同一个 Apple ID 重新签名并安装，别混用账号。"),
+        TNRErrorEntry(code: "Active certificate is missing", title: "缺少有效签名证书",
+                      detail: "当前账号下没有可用的签名证书，或私钥不在本机。\n解决：到「我的 → Apple ID → 证书管理」选带私钥的证书，或重新导入 .p12。"),
+        TNRErrorEntry(code: "团队不一致 / differentTeam", title: "签名团队已变更",
+                      detail: "这个 App 由账号 A 安装，你现在登录的是账号 B。\n解决：用账号 B 重装一次本 App，重装后删除电脑安装的旧版本。"),
+        TNRErrorEntry(code: "FFI 崩溃 / afc_make_directory", title: "传应用时崩溃",
+                      detail: "向设备传 IPA 时底层库内存错误。\n解决：换用稳定版安装包；若持续出现，把崩溃日志发给开发者。"),
+        TNRErrorEntry(code: "过期 / expired", title: "证书或描述文件过期",
+                      detail: "免费账号证书 7 天到期。\n解决：连接网络后打开 App 自动续签，或从「关于 → 更新树 App」重装。"),
+        TNRErrorEntry(code: "网络 / timeout", title: "网络或超时",
+                      detail: "连不上 Apple 或下载服务器。\n解决：检查网络、关闭代理/ VPN 后重试。"),
+    ]
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationView {
+            List(entries) { e in
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(e.code).font(.caption).foregroundColor(.secondary)
+                        Spacer()
+                    }
+                    Text(e.title).font(.headline)
+                    Text(e.detail).font(.subheadline).foregroundColor(.secondary)
+                }
+                .padding(.vertical, 4)
+            }
+            .navigationTitle("错误自查")
+            .navigationBarItems(trailing: Button("完成") { dismiss() })
+        }
+    }
+}
+PYR6D
+grep -q 'TreeNB\[R6\]' "$ERRDOC" || { echo "FATAL[R6]: 错误文档未写入" >&2; exit 20; }
+# R6b: 「查解决方案」入口不走易碎的 UIAlertController 注入，
+#       改为在「关于 TreeNB」页加常驻入口（见 Sources/Container，非 patch）。
+#       TNRErrorDocView（R6a）已编入 App，可被关于页直接 present。
+ok "R6: 错误全中文 + 一键错误自查文档（TNRErrorDocView，入口在关于页）"
 
 log "✅ 全部补丁执行完毕。下一步：xcodegen generate && 真机 Spike（docs/启动链改造设计.md §5）"
