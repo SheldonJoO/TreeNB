@@ -377,3 +377,27 @@ R4 补丁的锚点验证是在**未跑 patch 的原始上游文件**上做的，
 2. **exit code 定位补丁段**：patch_upstream.sh 每段独立 exit code（R2=16/R3=17/R4=18/R5=19/R6=20）。annotation 只给 exit code 时，直接 grep 该 code 定位到段。
 3. **拉 CI 同款上游验证**：github.com/codeload 被沙箱挡时，用 `raw.githubusercontent.com/<owner>/<repo>/<branch>/<path>` 可直连拉单文件，在真实 main 版本上验证锚点。
 4. **本地 upstream/openSSS 是旧副本**（品牌文案与 main 有差异），验证锚点必须以 raw 拉取的 main 为准。
+
+---
+
+## §49. SwiftUI/UIKit 混编同名类遮蔽：TNRErrorDocView 编译失败（2026-12-02 09:25）
+
+### 事故
+修复 R4 后构建 46784484523 patch 阶段过了，但死在编译：
+`TNRErrorDocView.swift:44:43: error: no exact matches in call to initializer` +
+`instance method 'navigationBarItems(trailing:)' requires that 'Button' conform to 'View'` → exit 65。
+
+### 根因
+`upstream/openSSS/AltStore/Components/Button.swift:11` 定义了 `final class Button: UIButton`。
+TreeNB 是单一 module（AltStore + SideStore 全编进 target），该类**遮蔽了 SwiftUI.Button**。
+R6 新建 TNRErrorDocView 时写了裸 `Button("完成")`，被解析成 UIKit 那个类 → 不是 View → 编译失败。
+R5 证书视图之前已全用 `SwiftUI.Button` 规避，新建文件时漏了这条经验。
+
+### 修复（fbebd3c）
+`Button("完成")` → `SwiftUI.Button("完成")`。排查 R6 用到的全部 SwiftUI 类型
+（NavigationView/List/VStack/HStack/Text/Spacer/Button/…），**只有 Button 有同名冲突**。
+
+### 固化规则
+1. **本 module 内任何 SwiftUI View 写 Button 必须用 `SwiftUI.Button` 全限定**——项目有 `class Button: UIButton` 全局遮蔽。
+2. 新建 SwiftUI 文件时，把用到的所有 SwiftUI 类型过一遍同名检查（`grep '^class\|^struct\|^enum <T>'`），有冲突一律全限定。
+3. patch 阶段 exit18 ≠ 编译阶段 exit65，两者用 annotation 的 exit code 区分：exit18=R4 补丁锚点，exit65=Swift 编译错误，去 annotations 找 `error:` 行。
