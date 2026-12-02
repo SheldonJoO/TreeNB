@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TreeNB 真机验收清单 · 2026-12-02</title>
+<style>
+  :root{
+    --bg:#eef1f5; --card:#ffffff; --ink:#1b2430; --sub:#5b6878;
+    --line:#dce2ea; --accent:#2f6fed; --ok:#0f8a5f; --okbg:#eaf7f1;
+    --bad:#c0392b; --badbg:#fdf0ee; --warnbg:#fff8e8; --warn:#8a6100;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",Arial,sans-serif;
+    line-height:1.6;font-size:15px}
+  .wrap{max-width:920px;margin:0 auto;padding:18px 16px 80px}
+  header{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin-bottom:14px}
+  h1{margin:0 0 6px;font-size:22px;letter-spacing:.3px}
+  .meta{color:var(--sub);font-size:13px;line-height:1.9}
+  .meta b{color:var(--ink);font-weight:600}
+  .bar{position:sticky;top:0;z-index:10;background:var(--card);border:1px solid var(--line);
+    border-radius:12px;padding:10px 16px;margin-bottom:16px;display:flex;align-items:center;
+    gap:12px;box-shadow:0 2px 10px rgba(20,30,50,.06)}
+  .bar .count{font-weight:700;font-size:16px;color:var(--accent)}
+  .bar .track{flex:1;height:8px;background:var(--line);border-radius:99px;overflow:hidden}
+  .bar .fill{height:100%;width:0;background:var(--ok);transition:width .2s}
+  button{font:inherit;font-size:13px;border:1px solid var(--line);background:#fff;color:var(--sub);
+    padding:5px 11px;border-radius:8px;cursor:pointer}
+  button:hover{border-color:var(--accent);color:var(--accent)}
+  .grp{margin:22px 0 10px;font-size:15px;font-weight:700;display:flex;align-items:center;gap:10px}
+  .grp .tag{font-size:11px;font-weight:600;padding:2px 9px;border-radius:99px;background:#e7edf7;color:var(--accent)}
+  .grp .tag.b{background:#f3f5f8;color:var(--sub)}
+  .grp .tag.c{background:var(--warnbg);color:var(--warn)}
+  .item{background:var(--card);border:1px solid var(--line);border-radius:12px;margin-bottom:10px;
+    padding:14px 16px 14px 14px;display:flex;gap:13px;transition:opacity .2s}
+  .item.done{opacity:.5}
+  .item.done .ttl{text-decoration:line-through}
+  .chk{width:22px;height:22px;flex:0 0 22px;margin-top:2px;accent-color:var(--ok);cursor:pointer}
+  .body{flex:1;min-width:0}
+  .ttl{font-weight:650;font-size:15px;margin-bottom:5px}
+  .id{display:inline-block;min-width:26px;color:var(--accent);font-variant-numeric:tabular-nums}
+  .row{margin-top:6px;font-size:13.5px}
+  .lbl{display:inline-block;min-width:52px;color:var(--sub);font-weight:600;vertical-align:top}
+  .txt{display:inline-block;width:calc(100% - 56px);vertical-align:top}
+  .exp{background:var(--okbg);border-left:3px solid var(--ok);padding:7px 10px;border-radius:0 7px 7px 0}
+  .fail{background:var(--badbg);border-left:3px solid var(--bad);padding:7px 10px;border-radius:0 7px 7px 0;color:#8e2f24}
+  .note{background:var(--warnbg);border-left:3px solid var(--warn);padding:7px 10px;border-radius:0 7px 7px 0;color:#6b4d00}
+  code{background:#f1f4f8;padding:1px 5px;border-radius:4px;font-size:12.5px}
+  .feedback{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-top:24px}
+  .feedback h3{margin:0 0 8px;font-size:15px}
+  .feedback p{margin:6px 0;color:var(--sub);font-size:13.5px}
+  .feedback .fmt{background:#f1f4f8;border-radius:8px;padding:9px 12px;font-family:ui-monospace,Menlo,monospace;
+    font-size:12.5px;color:var(--ink);overflow-x:auto}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>TreeNB 真机验收清单</h1>
+  <div class="meta">
+    日期：<b>2026-12-02</b>　验收版本：<b>commit dfc047d</b>（R4 锚点冲突修复版）<br>
+    构建 run：<b>46784484523</b>　包时间戳：<b id="buildstamp">待编译完成后补</b><br>
+    用法：装上新包后从上往下验，每条勾选框点一下即打勾；进度自动存本机。<br>
+    重点：<b>A 组</b>是这次重构的全部改动；<b>C 组</b>是已知未修的，复验只记录有无变化，不算本次通过。
+  </div>
+</header>
+
+<div class="bar">
+  <span class="count" id="cnt">已验 0 / 0</span>
+  <span class="track"><span class="fill" id="fill"></span></span>
+  <button id="reset">重置勾选</button>
+</div>
+
+<div class="grp"><span>A</span>本次改动 · 重点验收 <span class="tag">必须逐条验</span></div>
+
+<div class="item" data-k="A0"><input type="checkbox" class="chk"><div class="body">
+  <div class="ttl"><span class="id">A0</span>确认装的是新包</div>
+  <div class="row"><span class="lbl">操作</span><span class="txt">设置 → 关于 TreeNB → 看版本号 / build 号</span></div>
+  <div class="row"><span class="txt exp">预期：build 时间戳是今天（12-02）修复版，不是 12-01 的旧包</span></div>
+  <div class="row"><span class="txt fail">失败：版本号还是昨天 → 装错包，先别往下验</span></div>
+</div></div>
+
+<div class="item" data-k="A1"><input type="checkbox" class="chk"><div class="body">
+  <div class="ttl"><span class="id">A1</span>A 装 B 登录 → 弹中文重装引导（本次最核心）</div>
+  <div class="row"><span class="lbl">前置</span><span class="txt">App 当前由账号 A 签名（电脑装的），手机上准备登录另一个账号 B</span></div>
+  <div class="row"><span class="lbl">操作</span><span class="txt">我的 / 设置 → Apple ID → 登录账号 B</span></div>
+  <div class="row"><span class="txt exp">预期：弹出中文重装引导。标题「签名身份已变更，需要用当前账号重装一次」；正文含「账号 A 安装 / 账号 B」「免费账号只有 1 张签名证书」「可能吊销电脑端那张」「短暂闪退并回到桌面是正常的」「重装成功后请把电脑上旧版本删掉」；按钮为「用当前账号重装」/「吊销旧证书并重装」/「稍后再说」</span></div>
+  <div class="row"><span class="txt fail">失败：无任何弹窗直接卡死；或弹英文「Signing certificate mismatch detected」；或弹「Failed to Resign SideStore」</span></div>
+</div></div>
+
+<div class="item" data-k="A2"><input type="checkbox" class="chk"><div class="body">
+  <div class="ttl"><span class="id">A2</span>重装流程本身</div>
+  <div class="row"><span class="lbl">操作</span><span class="txt">在 A1 的弹窗点「用当前账号重装」</span></div>
+  <div class="row"><span class="txt exp">预期：走 reinstall，短暂闪退回桌面属正常；图标重新出现后点开可用，后续能自动续签</span></div>
+  <div class="row"><span class="txt fail">失败：卡白屏 / 一直闪退 / 报 9401 或 0xe8008015 且是英文</span></div>
+  <div class="row"><span class="txt note">提醒：免费账号只有 1 张证书，这一步可能吊销电脑端那张，电脑上其它 App 会受影响——这是已知代价，不是 bug</span></div>
+</div></div>
+
+<div class="item" data-k="A3"><input type="checkbox" class="chk"><div class="body">
+  <div class="ttl"><span class="id">A3</span>重装失败时的弹窗（若 A2 失败才验）</div>
+  <div class="row"><span class="lbl">预期</span><span class="txt">标题「重装失败」，正文是中文错误 + 「可在「关于 TreeNB → 错误自查」查看解决办法」，按钮「重试」/「稍后再说」</span></div>
+  <div class="row"><span class="txt fail">失败：英文「Failed to Resign SideStore」「Try Again」「Resign Later」</span></div>
+</div></div>
+
+<div class="item" data-k="A4"><input type="checkbox" class="chk"><div class="body">
+  <div class="ttl"><span class="id">A4</span>证书管理界面全中文</div>
+  <div class="row"><span class="lbl">操作</span><span class="txt">我的 → Apple ID → 证书管理（账号页证书入口）</span></div>
+  <div class="row"><span class="txt exp">预期：按钮与提示全中文——错误 / 好的 / 停用证书 / 删除证书 / 证书密码 / 导入 / 成功 / 导入结果 / 查看失败项 / 导出证书密码 / 导出 / 清除私钥 / 证书信息 / 取消 / 创建 / 完成</span></div>
+  <div class="row"><span class="lbl">重点看</span><span class="txt">停用确认「确定要在本地停用当前签名证书吗…」；删除确认「确定要从本地删除这张证书吗…只会移除本机缓存」；密码框「请输入证书文件的密码来解密…」；清除私钥「这将清除本机保存的这张证书私钥…」</span></div>
+  <div class="row"><span class="txt fail">失败：任何一个英文按钮或英文提示残留</span></div>
+</div></div>
+
+<div class="item" data-k="A5"><input type="checkbox" class="chk"><div class="body">
+  <div class="ttl"><span class="id">A5</span>证书管理功能没被汉化搞坏</div>
+  <div class="row"><span class="lbl">操作</span><span class="txt">在证书页激活 / 停用一张证书（别删、别导入）；再看有没有私钥状态显示</span></div>
+  <div class="row"><span class="txt exp">预期：操作有响应、弹窗中文、状态刷新正常</span></div>
+  <div class="row"><span class="txt fail">失败：点了没反应 / 报错 / 英文异常</span></div>
+</div></div>
+
+<div class="item" data-k="A6"><input type="checkbox" class="chk"><div class="body">
+  <div class="ttl"><span class="id">A6</span>关于页两个新入口</div>
+  <div class="row"><span class="lbl">操作</span><span class="txt">关于 TreeNB</span></div>
+  <div class="row"><span class="txt exp">预期：第一行「更新树 App」、第二行「错误自查」，两个都能点开</span></div>
+  <div class="row"><span class="txt fail">失败：只有原来的组件/仓库行，没有这两行</span></div>
+</div></div>
+
+<div class="item" data-k="A7"><input type="checkbox" class="chk"><div class="body">
+  <div class="ttl"><span class="id">A7</span>错误自查文档内容</div>
+  <div class="row"><span class="lbl">操作</span><span class="txt">关于 TreeNB → 错误自查</span></div>
+  <div class="row"><span class="txt exp">预期：列出 7 条——9401 / 0xe8008015 / Active certificate missing / 团队不一致 / FFI 崩溃 / 过期 / 网络超时；每条有中文说明 + 解决步骤；右上「完成」能关闭</span></div>
+  <div class="row"><span class="txt fail">失败：点开空白 / 英文 / 关不掉 / App 崩</span></div>
+</div></div>
+
+<div class="grp"><span>B</span>快速回归 · 防改坏 <span class="tag b">确认没退步</span></div>
+
+<div class="item" data-k="B1"><input type="checkbox" class="chk"><div class="body">
+  <div class="ttl"><span class="id">B1</span>冷启动不闪退</div>
+  <div class="row"><span class="txt exp">预期：杀掉后台重开，正常进主界面</span></div>
+  <div class="row"><span class="txt fail">失败：启动就闪退 / 卡白屏</span></div>
+</div></div>
+
+<div class="item" data-k="B2"><input type="checkbox" class="chk"><div class="body">
+  <div class="ttl"><span class="id">B2</span>常规刷新 / 续签仍正常</div>
+  <div class="row"><span class="lbl">操作</span><span class="txt">正常登录自己账号后，手动刷新全部 App（或等后台自动续签）</span></div>
+  <div class="row"><span class="txt exp">预期：能刷新成功，App 图标/状态正常</span></div>
+  <div class="row"><span class="txt fail">失败：刷新报证书/团队错误，或全量失败</span></div>
+</div></div>
+
+<div class="item" data-k="B3"><input type="checkbox" class="chk"><div class="body">
+  <div class="ttl"><span class="id">B3</span>账号页与登录入口正常</div>
+  <div class="row"><span class="txt exp">预期：账号页能进，Apple ID 登录/切换入口照常显示</span></div>
+  <div class="row"><span class="txt fail">失败：账号页崩 / 入口消失</span></div>
+</div></div>
+
+<div class="grp"><span>C</span>已知未修复 · 复验记录 <span class="tag c">不算本次通过</span></div>
+
+<div class="item" data-k="C1"><input type="checkbox" class="chk"><div class="body">
+  <div class="ttl"><span class="id">C1</span>玻璃 + 不崩兼得</div>
+  <div class="row"><span class="txt note">已知：xcode26 链 FFI 崩，本轮未动。复验只记录：现在是否仍崩 / 有无改善</span></div>
+</div></div>
+
+<div class="item" data-k="C2"><input type="checkbox" class="chk"><div class="body">
+  <div class="ttl"><span class="id">C2</span>A3 彩色图标 / A1 三模式透明 / F3 宫格切换 / B5 切换闪退 / A5 小组件筛选</div>
+  <div class="row"><span class="txt note">已知：源码在位，待真机确认是否生效。逐项看一眼，把「生效 / 没生效」记下来即可</span></div>
+</div></div>
+
+<div class="item" data-k="C3"><input type="checkbox" class="chk"><div class="body">
+  <div class="ttl"><span class="id">C3</span>E5 通知预览 / 微信侧载闪退</div>
+  <div class="row"><span class="txt note">已知：E5 是 iOS 系统限制源码无解；微信闪退无新日志。复验只记录有无变化</span></div>
+</div></div>
+
+<div class="feedback">
+  <h3>验完怎么回我</h3>
+  <p>直接按编号报结果就行，异常项附上你看到的原文（中文/英文照抄）。例如：</p>
+  <div class="fmt">A0 过 / A1 过 / A2 过 / A3 没触发 / A4 还剩一个英文"Export" / A5 过 / A6 过 / A7 空白
+B1 过 / B2 过 / B3 过
+C2 彩色图标没生效，其余过</div>
+  <p>只要 A 组有任意一项失败，就先别装稳定版通道——我按你报的原文定位修。</p>
+</div>
+
+</div>
+<script>
+(function(){
+  var KEY='treenb_accept_20261202';
+  var items=[].slice.call(document.querySelectorAll('.item'));
+  var state={};
+  try{state=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){state={}}
+  function save(){localStorage.setItem(KEY,JSON.stringify(state))}
+  function refresh(){
+    var done=0;
+    items.forEach(function(it){
+      var k=it.getAttribute('data-k'), cb=it.querySelector('.chk');
+      cb.checked=!!state[k];
+      it.classList.toggle('done',!!state[k]);
+      if(state[k])done++;
+    });
+    var total=items.length;
+    document.getElementById('cnt').textContent='已验 '+done+' / '+total;
+    document.getElementById('fill').style.width=(total?done/total*100:0)+'%';
+  }
+  items.forEach(function(it){
+    var k=it.getAttribute('data-k'), cb=it.querySelector('.chk');
+    cb.addEventListener('change',function(){state[k]=cb.checked;save();refresh()});
+  });
+  document.getElementById('reset').addEventListener('click',function(){
+    if(confirm('清空所有勾选？')){state={};save();refresh()}
+  });
+  refresh();
+})();
+</script>
+</body>
+</html>
