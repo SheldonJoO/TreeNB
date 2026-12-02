@@ -2768,4 +2768,247 @@ PYS1
 grep -q 'var appendTeamID: Bool = false' "$CTX" || { echo "FATAL[S1]: 撤后缀校验失败" >&2; exit 14; }
 ok "S1: 主 App 后缀已撤掉（appendTeamID = false）"
 
+# ===========================================================================
+# R1/R2/R3（2026-12-02）—— 签名身份"首次安装锁定"重新设计
+#   用户反馈：重签/续签/团队不一致让人头疼，弹窗英文看不懂。
+#   根因：App 内拿"当前登录账号"校验"首次安装的签名身份"，侧载场景天生
+#         不一致（电脑签名 vs 手机登录），必然弹重签 → 重签又撞 9401/
+#         Active certificate missing/团队不一致，死循环。
+#   新设计：① 签名身份在首次安装即锁定，App 内不再强制校验/弹重签窗；
+#           ② 证书真过期只能重装（走"关于→更新树App"）；
+#           ③ Apple ID + 证书合并到一个页面；④ 运行时英文错误统一汉化。
+#   三处都只改展示/流程拦截，不碰签名流水线/bundleID/扩展/玻璃/FFI。
+# ===========================================================================
+
+# ---------- R1. 取消 App 内强制签名校验/重签弹窗 ----------
+# 在 validateAndResignIfNeeded 入口直接返回 false（不需要重签），
+# 使 SignInOperation.finalizeAuthentication 不再走 resolveResign 弹窗。
+CSF="$SSS/SideStore/Core/Auth/Flows/CodeSignValidationFlow.swift"
+if [ ! -f "$CSF" ]; then
+  echo "FATAL[R1]: 未找到 $CSF" >&2; exit 15
+fi
+python3 - "$CSF" <<'PYR1' || { echo "FATAL[R1]: 取消重签校验补丁失败" >&2; exit 15; }
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+if 'TreeNB[R1]' in s:
+    print('  R1 already present'); sys.exit(0)
+old = '        verboseLog("[CodeSignValidationFlow] validateAndResignIfNeeded: entering method")'
+new = '''        // TreeNB[R1]: 签名身份首次安装即锁定，App 内不再拿当前登录账号校验。
+        // 侧载场景"电脑签名/手机登录"账号天然不同，强制校验必弹"团队变更→重签"，
+        // 而重签又撞 9401 / Active certificate missing / 团队不一致死循环。
+        // 证书真过期时 App 本就无法打开，弹窗救不了；续签走"关于→更新树App"重装。
+        verboseLog("[CodeSignValidationFlow][TreeNB[R1]] skip in-app resign validation by design")
+        return false'''
+if old not in s:
+    raise SystemExit('未找到 validateAndResignIfNeeded 入口锚点，上游结构已变')
+s = s.replace(old, new, 1)
+open(p, 'w', encoding='utf-8').write(s)
+print('  R1 patched: CodeSignValidationFlow (skip resign validation)')
+PYR1
+grep -q 'TreeNB\[R1\]' "$CSF" || { echo "FATAL[R1]: 校验失败" >&2; exit 15; }
+ok "R1: App 内强制签名校验/重签弹窗已取消（首次安装锁定身份）"
+
+# ---------- R2. Apple ID + 证书合并到一个页面 ----------
+# ProfileViewController 的 Signing 区块本来就有 appleIDs 和 certificate 两行，
+# 且 AppleIDsViewController 已显示每团队的证书状态（CertificateStatus）。
+# 合并方式：这两行都进入 AppleIDsViewController（一处看全账号/团队/证书），
+# 并在 AppleIDsViewController 的 .add 区加一行"证书管理"进入 CertificatesView，
+# 保留导入 .p12 / 吊销等完整能力。改入口不改数据模型。
+PV="$SSS/AltStore/Shell/ProfileViewController.swift"
+AIV="$SSS/AltStore/Shell/AppleIDsViewController.swift"
+[ -f "$PV" ] && [ -f "$AIV" ] || { echo "FATAL[R2]: 缺少 ProfileVC/AppleIDsVC" >&2; exit 16; }
+python3 - "$PV" <<'PYR2A' || { echo "FATAL[R2a]" >&2; exit 16; }
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+if 'TreeNB[R2]' in s:
+    print('  R2a already present'); sys.exit(0)
+old = '''            case .certificate:
+                pushSwiftUIView(
+                    CertificatesView(presentingViewController: self),
+                    title: NSLocalizedString("Signing Certificate", comment: ""))'''
+new = '''            case .certificate:
+                // TreeNB[R2]: 与 Apple ID 合并入口——账号/团队/证书一处看全。
+                navigationController?.pushViewController(AppleIDsViewController(), animated: true)'''
+if old not in s:
+    raise SystemExit('未找到 ProfileVC certificate 跳转锚点')
+s = s.replace(old, new, 1)
+open(p, 'w', encoding='utf-8').write(s)
+print('  R2a patched: ProfileVC 证书行 → AppleIDsViewController')
+PYR2A
+grep -q 'TreeNB\[R2\]' "$PV" || { echo "FATAL[R2a]: 校验失败" >&2; exit 16; }
+python3 - "$AIV" <<'PYR2B' || { echo "FATAL[R2b]" >&2; exit 16; }
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+if 'TreeNB[R2]' in s:
+    print('  R2b already present'); sys.exit(0)
+# .add 区加"证书管理"一行：改 numberOfRows(.add) 2、cellForRow、didSelect
+old1 = '''        case .add:
+            let cell = tableView.dequeueReusableCell(withIdentifier: SettingRowCell.reuseIdentifier, for: indexPath) as! SettingRowCell
+            cell.configureCardBackground(position: .single)
+            cell.configure(
+                iconSystemName: "plus.circle", iconTint: ShellTheme.accentColor,
+                title: NSLocalizedString("Add Apple ID", comment: ""))
+            return cell'''
+new1 = '''        case .add:
+            let cell = tableView.dequeueReusableCell(withIdentifier: SettingRowCell.reuseIdentifier, for: indexPath) as! SettingRowCell
+            // TreeNB[R2]: 账号页内聚合证书管理入口。
+            cell.configureCardBackground(position: indexPath.row == 0 ? .top : .bottom)
+            if indexPath.row == 0 {
+                cell.configure(iconSystemName: "person.badge.key", iconTint: ShellTheme.accentColor,
+                               title: NSLocalizedString("Signing Certificate", comment: ""))
+            } else {
+                cell.configure(iconSystemName: "plus.circle", iconTint: ShellTheme.accentColor,
+                               title: NSLocalizedString("Add Apple ID", comment: ""))
+            }
+            return cell'''
+if old1 not in s:
+    raise SystemExit('未找到 AppleIDsVC .add cell 锚点')
+s = s.replace(old1, new1, 1)
+old2 = '''        case .add:
+            signIn()'''
+new2 = '''        case .add:
+            // TreeNB[R2]: 第一行进证书管理，第二行登录新 Apple ID。
+            if indexPath.row == 0 {
+                let hosting = UIHostingController(rootView: CertificatesView(presentingViewController: self))
+                hosting.title = NSLocalizedString("Signing Certificate", comment: "")
+                navigationController?.pushViewController(hosting, animated: true)
+            } else {
+                signIn()
+            }'''
+if old2 not in s:
+    raise SystemExit('未找到 AppleIDsVC .add didSelect 锚点')
+# 用 ShellHostingController 包 SwiftUI（与 ProfileVC.pushSwiftUIView 同款），
+# 避免直接 UIHostingController 需要额外 import 且样式不一致。
+new2 = '''        case .add:
+            // TreeNB[R2]: 第一行进证书管理，第二行登录新 Apple ID。
+            if indexPath.row == 0 {
+                self.tnbPushCertificates()
+            } else {
+                signIn()
+            }'''
+s = s.replace(old2, new2, 1)
+# numberOfRows .add → 2
+import re
+m = re.search(r'(case \.add:\s*return )(\d+)', s)
+if not m:
+    raise SystemExit('未找到 AppleIDsVC .add numberOfRows 锚点')
+s = s[:m.start(2)] + '2' + s[m.end(2):]
+# 注入 import SwiftUI + helper（放在 class 结束前）
+if 'import SwiftUI' not in s:
+    s = s.replace('import UIKit\n', 'import UIKit\nimport SwiftUI // TreeNB[R2]\n', 1)
+helper = '''
+    // TreeNB[R2]: 账号页内聚合证书管理入口（ShellHostingController 与 ProfileVC 同款）。
+    private func tnbPushCertificates() {
+        let hosting = ShellHostingController(rootView: CertificatesView(presentingViewController: self))
+        hosting.title = NSLocalizedString("Signing Certificate", comment: "")
+        navigationController?.pushViewController(hosting, animated: true)
+    }
+'''
+idx = s.rfind('\n}')
+if idx < 0:
+    raise SystemExit('未找到 AppleIDsVC class 结尾')
+s = s[:idx] + '\n' + helper + s[idx:]
+open(p, 'w', encoding='utf-8').write(s)
+print('  R2b patched: AppleIDsVC 证书管理入口')
+PYR2B
+grep -q 'TreeNB\[R2\]' "$AIV" || { echo "FATAL[R2b]: 校验失败" >&2; exit 16; }
+ok "R2: Apple ID + 证书已合并（账号页含证书管理入口）"
+
+# ---------- R3. 运行时英文错误统一汉化 ----------
+# strings 静态文案已翻全，但 error.localizedDescription / localizedFailureReason
+# 是 Apple/系统运行时返回的原始英文，直接甩进弹窗。统一映射到中文，
+# 与 B1v 同套路但覆盖全局：在 SideStoreCompat 里注入一个全局函数，
+# 再把各 alert 的 message 用它包一层。
+# 为控制影响面，只处理已定位的运行时错误弹窗锚点（签名/账号/安装/备份）。
+SC="$SSS/Dependencies/minimuxer/Common/SideStoreCompatGlobal.swift"
+# 用稳定的全局函数文件；若该路径不存在则在 SideStore Core 下新建并靠 xcodegen 自动纳入
+SC="$SSS/SideStore/Core/TNBRuntimeErrorLocalizer.swift"
+cat > "$SC" <<'PYR3F'
+// TreeNB[R3]: 运行时英文错误统一汉化。
+// Apple API / 系统返回的错误 localizedDescription 是英文，strings 静态文案管不到。
+// 只做展示层映射，不改错误本身、不改签名/安装流程。
+import Foundation
+
+@inline(__always)
+func tnbLocalizeRuntimeError(_ raw: String) -> String {
+    let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    if s.isEmpty { return s }
+    let l = s.lowercased()
+    // 证书 / 团队 / 账号
+    if l.contains("unable to find a team") || l.contains("team id") {
+        return "当前 Apple ID 不属于这个开发团队，无法继续。请登录当初签名用的账号，或用当前账号重装一次。"
+    }
+    if l.contains("no identities") || l.contains("private key") || l.contains("cannot sign") {
+        return "签名证书缺少私钥或不可用。请在「我的 → Apple ID → 证书管理」选择带私钥的证书，或重新导入 .p12。"
+    }
+    if l.contains("expired") { return "签名证书或描述文件已过期，请重新签名并安装。" }
+    if l.contains("revoked") { return "签名证书已被吊销，请重新申请并安装。" }
+    if l.contains("9401") || l.contains("not available") || l.contains("already exists") {
+        return "该 Bundle ID 已被占用，请换一个标识或加团队后缀重试。"
+    }
+    if l.contains("active certificate is missing") || l.contains("provisioning profile") {
+        return "缺少有效签名证书或描述文件。请到「我的 → Apple ID」完成待办事项后再试。"
+    }
+    if l.contains("0xe8008015") { return "描述文件与签名不匹配，请用同一账号重新签名安装。" }
+    // 网络 / 下载
+    if l.contains("no internet") || l.contains("not connected to the internet") { return "没有网络连接，请检查后重试。" }
+    if l.contains("timed out") || l.contains("timeout") { return "请求超时，请稍后重试。" }
+    if l.contains("404") { return "服务器没有找到该资源，请稍后再试。" }
+    if l.contains("could not connect") || l.contains("connection failed") { return "无法连接服务器，请检查网络后重试。" }
+    // 通用系统错误兜底：保留错误码，去掉难懂的英文长句
+    if let code = l.range(of: "the operation couldn't be completed") {
+        _ = code
+        return "操作失败（\(s)）。如反复出现，请把这句话发给开发者。"
+    }
+    return s
+}
+PYR3F
+grep -q 'TreeNB\[R3\]' "$SC" || { echo "FATAL[R3]: 汉化函数未写入" >&2; exit 17; }
+# 把已定位的动态错误 alert 包一层 tnbLocalizeRuntimeError，并汉化硬编码英文标题。
+python3 - "$ROOT" <<'PYR3P' || { echo "FATAL[R3]: 汉化包裹失败" >&2; exit 17; }
+import os, sys
+root = sys.argv[1]
+# 每个文件一组 (old, new) 精确替换
+plan = {
+ 'upstream/openSSS/SideStore/Handlers/SignInFlowHandler.swift': [
+   ('message: error.localizedDescription,',
+    'message: tnbLocalizeRuntimeError(error.localizedDescription),'),
+ ],
+ 'upstream/openSSS/SideStore/Views/Settings/Advanced/BackupRestore/BackupAndRestoreView.swift': [
+   ('showAlert(title: "Import Error", message: error.localizedDescription)',
+    'showAlert(title: "导入失败", message: tnbLocalizeRuntimeError(error.localizedDescription))'),
+   ('showAlert(title: "Export Error", message: "File password cannot be empty.")',
+    'showAlert(title: "导出失败", message: "文件密码不能为空。")'),
+   ('showAlert(title: "Export Error", message: error.localizedDescription)',
+    'showAlert(title: "导出失败", message: tnbLocalizeRuntimeError(error.localizedDescription))'),
+ ],
+ 'upstream/openSSS/AltStore/Settings/SettingsViewController.swift': [
+   ('message: error.localizedDescription,',
+    'message: tnbLocalizeRuntimeError(error.localizedDescription),'),
+ ],
+}
+for rel, reps in plan.items():
+    f = os.path.join(root, rel)
+    if not os.path.exists(f):
+        print('  WARN missing', rel); continue
+    s = open(f, encoding='utf-8').read()
+    if 'tnbLocalizeRuntimeError' in s:
+        print('  R3 already:', os.path.basename(f)); continue
+    total = 0
+    for old, new in reps:
+        n = s.count(old)
+        if n:
+            s = s.replace(old, new); total += n
+        else:
+            print('    WARN anchor not found in', os.path.basename(f), ':', old[:50])
+    if total:
+        open(f, 'w', encoding='utf-8').write(s)
+    print(f'  R3 patched: {os.path.basename(f)} ({total} 处)')
+PYR3P
+# B1v 的重签失败提示已有 tnbLocalizedResignError，保留即可，不重复包。
+ok "R3: 运行时英文错误已统一汉化（证书/团队/网络/通用兜底）"
+
 log "✅ 全部补丁执行完毕。下一步：xcodegen generate && 真机 Spike（docs/启动链改造设计.md §5）"
