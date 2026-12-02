@@ -2861,6 +2861,100 @@ PYS1
 grep -q 'var appendTeamID: Bool = false' "$CTX" || { echo "FATAL[S1]: 撤后缀校验失败" >&2; exit 14; }
 ok "S1: 主 App 后缀已撤掉（appendTeamID = false）"
 
+# ---------------------------------------------------------------------------
+# S2. 修 9401 重装死循环（App ID 注册撞"已被占用"）
+#
+# 根因（2026-12-02 真机）：A 装机 / B 登录 → 吊销旧证书重装时，Apple 服务端
+# 状态有延迟窗口（刚吊销的证书/旧 App ID 还没释放）。registerAppID 里的
+# appIDs 有缓存（context.sharedContext.appIDs），fetchAppIDs 拿到的是旧列表，
+# 查不到目标 bundle ID → 调 addAppID → Apple 报 9401 "not available"。
+# 更糟：resolveProvisioningError 的 .retry 只 `continue`，缓存没清，用户每点
+# 一次"重试"都是拿旧列表再撞同一个 9401——死循环。
+#
+# 修法：在 addAppID 处加自适应重试——捕获 9401/not available/already exists
+# → 清空 appIDs 缓存 → 延迟等服务端同步（1s/2s/3s）→ 重新 fetchAppIDs →
+# 若同名 ID 已出现则复用，否则再 add。最多 4 次，仍失败才抛出原错误。
+# 只改这一处 App ID 注册，不碰签名流水线 / bundleID / 证书吊销逻辑 / 扩展。
+# ---------------------------------------------------------------------------
+log "S2: 修 9401 重装死循环（App ID 注册自适应重试 + 清缓存）"
+FETCHPROF="$SSS/SideStore/Core/Operations/PipelineOperations/FetchProvisioningProfilesOperation.swift"
+if [ ! -f "$FETCHPROF" ]; then
+  echo "FATAL[S2]: 未找到 $FETCHPROF（上游结构已变？）" >&2
+  exit 15
+fi
+python3 - "$FETCHPROF" <<'PYS2' || { echo "FATAL[S2]: 9401 重试补丁失败" >&2; exit 15; }
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+MARK = 'TNB_APPID_9401_RETRY'
+if MARK in s:
+    print('  FetchProvisioningProfilesOperation.swift: 9401 重试已注入，跳过')
+    sys.exit(0)
+
+old = '''            self.debugLog("[FetchProvisioningProfiles] Calling DeveloperPortalProxy.shared.addAppID with name '\\(appIDName)' and identifier '\\(bundleIdentifier)'...")
+            let appID = try await DeveloperPortalProxy.shared.addAppID(name: appIDName, bundleIdentifier: bundleIdentifier, team: team)
+            self.context.sharedContext.appendAppID(appID)
+            self.debugLog("[FetchProvisioningProfiles] Successfully registered new App ID '\\(appID.bundleIdentifier)' on Apple portal.")
+            return appID'''
+if old not in s:
+    raise SystemExit('未找到 addAppID 锚点，上游结构已变')
+
+new = '''            // TNB_APPID_9401_RETRY: 吊销证书后 Apple 服务端状态延迟 + appIDs 缓存，
+            // 直接 addAppID 会撞 9401；清缓存重拉并复用同名 ID 才能解开死循环。
+            self.debugLog("[FetchProvisioningProfiles] Calling DeveloperPortalProxy.shared.addAppID with name '\\(appIDName)' and identifier '\\(bundleIdentifier)'...")
+            let appID = try await self.tnbAddAppIDWithRetry(name: appIDName, bundleIdentifier: bundleIdentifier, team: team, requiredAppIDs: requiredAppIDs)
+            self.context.sharedContext.appendAppID(appID)
+            self.debugLog("[FetchProvisioningProfiles] Successfully registered new App ID '\\(appID.bundleIdentifier)' on Apple portal.")
+            return appID'''
+s = s.replace(old, new, 1)
+
+# 在 private extension 里追加重试方法（放在 registerAppID 函数之后）
+helper = '''
+
+    // TNB_APPID_9401_RETRY helper
+    private func tnbAddAppIDWithRetry(name: String, bundleIdentifier: String, team: ALTTeam, requiredAppIDs: Int) async throws -> ALTAppID {
+        var lastError: Error? = nil
+        for attempt in 0..<4 {
+            do {
+                let appID = try await DeveloperPortalProxy.shared.addAppID(name: name, bundleIdentifier: bundleIdentifier, team: team)
+                debugLog("[FetchProvisioningProfiles] 9401-retry: registered new App ID on attempt \\(attempt + 1).")
+                return appID
+            } catch {
+                lastError = error
+                let msg = "\\(error.localizedDescription) \\(error.localizedFailureReason ?? "")".lowercased()
+                let isConflict = msg.contains("9401") || msg.contains("not available") || msg.contains("already exists")
+                debugLog("[FetchProvisioningProfiles] 9401-retry attempt \\(attempt + 1): isConflict=\\(isConflict) msg=\\(msg)")
+                guard isConflict, attempt < 3 else { throw error }
+
+                // 清缓存 + 等 Apple 服务端同步，再重新拉取 App ID 列表。
+                self.context.sharedContext.appIDs = nil
+                let delay = UInt64(1_000_000_000 * (attempt + 1))
+                try? await Task.sleep(nanoseconds: delay)
+                let refreshed = try await DeveloperPortalProxy.shared.fetchAppIDs(for: team)
+                self.context.sharedContext.appIDs = refreshed
+                if let existing = refreshed.first(where: { $0.bundleIdentifier.lowercased() == bundleIdentifier.lowercased() }) {
+                    debugLog("[FetchProvisioningProfiles] 9401-retry: reused existing App ID '\\(existing.bundleIdentifier)' on attempt \\(attempt + 1).")
+                    return existing
+                }
+                // 若免费账号 App ID 配额满（需先释放旧的），这里仅记录，交给下一轮继续尝试。
+                let available = max(0, Team.maximumFreeAppIDs - refreshed.count)
+                debugLog("[FetchProvisioningProfiles] 9401-retry attempt \\(attempt + 1): no matching ID, available=\\(available), required=\\(requiredAppIDs)")
+            }
+        }
+        throw lastError ?? OperationError.invalidParameters("Failed to register App ID after retries")
+    }
+'''
+# 插到 registerAppID 函数结束（updateFeatures 函数定义之前）
+anchor = '    func updateFeatures(for appID: ALTAppID, targetAppBundle: ALTApplication, team: ALTTeam) async throws -> ALTAppID {'
+if anchor not in s:
+    raise SystemExit('未找到 updateFeatures 锚点，无法插入 helper')
+s = s.replace(anchor, helper + '\n' + anchor, 1)
+open(p, 'w', encoding='utf-8').write(s)
+print('  FetchProvisioningProfilesOperation.swift: 9401 自适应重试已注入')
+PYS2
+grep -q 'TNB_APPID_9401_RETRY' "$FETCHPROF" || { echo "FATAL[S2]: 9401 重试未落地" >&2; exit 15; }
+ok "S2: 9401 重装死循环已修（清缓存 + 延迟重拉 + 复用同名 ID）"
+
 # ===========================================================================
 # R1/R2/R3（2026-12-02）—— 签名身份"首次安装锁定"重新设计
 #   用户反馈：重签/续签/团队不一致让人头疼，弹窗英文看不懂。
