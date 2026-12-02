@@ -353,3 +353,27 @@ App 内 `CodeSignValidationFlow` 每次启动拿「当前登录 Apple ID」校�
 - "手机登录同ID重建证书"——理想主义，撤回：B无权进A的team；免费号重建会吊销旧证书+苹果服务端延迟窗口。
 - "搬p12到手机"——需手动，不傻瓜化。
 - SideStore 正解：不追求A=B，而是登录后用B重装切换身份，全程手机内闭环。
+
+---
+
+## §48. 审查对齐：补丁锚点必须在 CI 链式状态验证（2026-12-02 09:00）
+
+### 事故
+重构 commit a1ff88f 构建 46780228146 失败在 patch 阶段 **exit 18**，非编译错误。
+
+### 根因
+R4 补丁的锚点验证是在**未跑 patch 的原始上游文件**上做的，但 CI 是链式执行：
+- B1v 先改失败弹窗 message → `tnbLocalizedResignError(...)`
+- B1x 先改 paragraph2 英文 → 中文
+- R4 用「英文 header+paragraph1+paragraph2 三连整块」+ 原始 message 做锚点 → 链状态下全部失配 → SystemExit → exit18。
+
+### 修复（dfc047d）
+- R4 拆锚：只锚未被前置改的 header+paragraph1；paragraph2 / 失败弹窗各按「B1x/B1v 改后」和「原始」两种写法兼容替换。
+- 在模拟 CI 真实链状态（B1v+B1x 已跑）验证 exit0 + 4 处文案落地 + 零英文残留。
+- 排查确认 R3/R5/S0 锚点无前置补丁改动，仅 R4 撞车。
+
+### 固化规则（出包前必走）
+1. **锚点验证必须在 CI 链式状态**：补丁段有前置依赖时，先模拟前置补丁跑完，再验锚点。用原始文件验 = 自欺式验证，等于没验。
+2. **exit code 定位补丁段**：patch_upstream.sh 每段独立 exit code（R2=16/R3=17/R4=18/R5=19/R6=20）。annotation 只给 exit code 时，直接 grep 该 code 定位到段。
+3. **拉 CI 同款上游验证**：github.com/codeload 被沙箱挡时，用 `raw.githubusercontent.com/<owner>/<repo>/<branch>/<path>` 可直连拉单文件，在真实 main 版本上验证锚点。
+4. **本地 upstream/openSSS 是旧副本**（品牌文案与 main 有差异），验证锚点必须以 raw 拉取的 main 为准。
