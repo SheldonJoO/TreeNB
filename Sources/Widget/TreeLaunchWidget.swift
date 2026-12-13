@@ -81,17 +81,7 @@ private struct LaunchLabel<Content: View>: View {
 
 struct TreeLaunchWidgetView: View {
     @Environment(\.widgetFamily) private var family
-    @Environment(\.widgetRenderingMode) private var renderingMode
     let entry: TreeLaunchEntry
-
-    /// Clear / Tinted 外观下系统用 accented 模式重绘：背景被换成玻璃，
-    /// 颜色失效。此时图标走 accented 渲染，避免彩色 icon 被压成白块糊成一片。
-    private var isAccented: Bool {
-        if #available(iOS 17.0, *) {
-            return renderingMode != .fullColor
-        }
-        return false
-    }
 
     var body: some View {
         Group {
@@ -107,17 +97,17 @@ struct TreeLaunchWidgetView: View {
                     // 行距收紧到 8pt：60 图标 + 2 spacing + 13 文字 ≈ 75pt/tile，
                     // 2 行 + 8 = 158pt 正好塞满 small widget，避免底部文字被裁。
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 2), spacing: 8) {
-                        ForEach(Array(entry.apps.prefix(4))) { AppTile(app: $0, iconSize: 60, accented: isAccented) }
+                        ForEach(Array(entry.apps.prefix(4))) { AppTile(app: $0, iconSize: 60) }
                     }
                 case .systemMedium:
                     // 4 列每列约 75pt；58pt 图标 + 2 spacing + 13 文字 ≈ 73pt/tile，
                     // 2 行 + 8 = 154pt < 158pt，完整显示不裁切。
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 8) {
-                        ForEach(Array(entry.apps.prefix(8))) { AppTile(app: $0, iconSize: 58, accented: isAccented) }
+                        ForEach(Array(entry.apps.prefix(8))) { AppTile(app: $0, iconSize: 58) }
                     }
                 case .systemLarge:
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 12) {
-                        ForEach(entry.apps) { AppTile(app: $0, iconSize: 58, accented: isAccented) }
+                        ForEach(entry.apps) { AppTile(app: $0, iconSize: 58) }
                     }
                 default:
                     // iOS 27 iPhone 整页小组件用的是 systemExtraLargePortrait（竖屏 4×6 占满主屏页），
@@ -125,12 +115,12 @@ struct TreeLaunchWidgetView: View {
                     // 之前注册错家族，导致 Gallery 里根本没有"特大号"选项。
                     if #available(iOS 27.0, *), family == .systemExtraLargePortrait {
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 20) {
-                            ForEach(entry.apps) { AppTile(app: $0, iconSize: 64, accented: isAccented) }
+                            ForEach(entry.apps) { AppTile(app: $0, iconSize: 64) }
                         }
                     } else if #available(iOS 17.0, *), family == .systemExtraLarge {
                         // iPad / Mac 的整页家族，保留兼容。
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 5), spacing: 16) {
-                            ForEach(entry.apps) { AppTile(app: $0, iconSize: 68, accented: isAccented) }
+                            ForEach(entry.apps) { AppTile(app: $0, iconSize: 68) }
                         }
                     } else if #available(iOS 16.0, *) {
                         switch family {
@@ -188,10 +178,6 @@ private struct AppTile: View {
     let app: TNBWidgetAppEntry
     /// 图标边长，默认接近 iOS 主屏原生图标（60pt）。圆角按主屏比例 ≈ 22.37% 缩放。
     var iconSize: CGFloat = 60
-    /// Clear / Tinted 外观下系统以 accented 模式重绘：指定图标走 accented 单色，
-    /// 避免彩色 app icon 被系统压成一团糊白；不透明图标在 accented 下会变白形状，
-    /// 因此这里用 desaturated 保留可辨识度。
-    var accented: Bool = false
     var body: some View {
         LaunchLabel(app: app) { tile }
     }
@@ -201,7 +187,6 @@ private struct AppTile: View {
                 Image(uiImage: img).resizable().scaledToFit()
                     .frame(width: iconSize, height: iconSize)
                     .clipShape(RoundedRectangle(cornerRadius: iconSize * 0.2237))
-                    .modifier(AccentAwareImage(accented: accented))
             } else {
                 Image(systemName: "app.fill").resizable().scaledToFit()
                     .frame(width: iconSize, height: iconSize)
@@ -210,19 +195,6 @@ private struct AppTile: View {
             Text(app.name).font(.caption2).lineLimit(1).foregroundStyle(.primary)
         }
         .frame(maxWidth: .infinity)
-    }
-}
-
-/// 在 iOS 18+ 的 accented（Clear/Tinted）模式下给图片指定渲染策略：
-/// 真彩色图标在透明玻璃上会被压成白色块，desaturated 能保留图标轮廓的可辨识度。
-private struct AccentAwareImage: ViewModifier {
-    let accented: Bool
-    func body(content: Content) -> some View {
-        if #available(iOS 18.0, *), accented {
-            content.widgetAccentedRenderingMode(.desaturated)
-        } else {
-            content
-        }
     }
 }
 
