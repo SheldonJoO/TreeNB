@@ -166,8 +166,17 @@ struct TreeLaunchWidgetView: View {
     @ViewBuilder
     private func appIcon(_ app: TNBWidgetAppEntry) -> some View {
         if let img = app.image {
-            Image(uiImage: img).resizable().scaledToFit().frame(width: 32, height: 32)
-                .clipShape(RoundedRectangle(cornerRadius: 7))
+            // Clear/Tinted(accented) 模式下 app 图标保持原色（对齐联系人头像效果）。
+            // widgetAccentedRenderingMode / .fullColor 都是 Image 专用且 iOS 18+。
+            if #available(iOS 18.0, *) {
+                Image(uiImage: img).resizable().scaledToFit()
+                    .widgetAccentedRenderingMode(.fullColor)
+                    .frame(width: 32, height: 32)
+                    .clipShape(RoundedRectangle(cornerRadius: 7))
+            } else {
+                Image(uiImage: img).resizable().scaledToFit().frame(width: 32, height: 32)
+                    .clipShape(RoundedRectangle(cornerRadius: 7))
+            }
         } else {
             Image(systemName: "app.fill").frame(width: 32, height: 32)
         }
@@ -181,17 +190,31 @@ private struct AppTile: View {
     var body: some View {
         LaunchLabel(app: app) { tile }
     }
-    private var tile: some View {
-        VStack(spacing: 2) {
-            if let img = app.image {
+    @ViewBuilder
+    private var iconView: some View {
+        if let img = app.image {
+            // Clear/Tinted(accented) 模式下 app 图标保持原色，避免被系统压成白块。
+            // widgetAccentedRenderingMode / .fullColor 都是 Image 专用且 iOS 18+。
+            if #available(iOS 18.0, *) {
                 Image(uiImage: img).resizable().scaledToFit()
+                    .widgetAccentedRenderingMode(.fullColor)
                     .frame(width: iconSize, height: iconSize)
                     .clipShape(RoundedRectangle(cornerRadius: iconSize * 0.2237))
             } else {
-                Image(systemName: "app.fill").resizable().scaledToFit()
+                Image(uiImage: img).resizable().scaledToFit()
                     .frame(width: iconSize, height: iconSize)
-                    .foregroundStyle(.tint)
+                    .clipShape(RoundedRectangle(cornerRadius: iconSize * 0.2237))
             }
+        } else {
+            Image(systemName: "app.fill").resizable().scaledToFit()
+                .frame(width: iconSize, height: iconSize)
+                .foregroundStyle(.tint)
+        }
+    }
+
+    private var tile: some View {
+        VStack(spacing: 2) {
+            iconView
             Text(app.name).font(.caption2).lineLimit(1).foregroundStyle(.primary)
         }
         .frame(maxWidth: .infinity)
@@ -201,39 +224,12 @@ private struct AppTile: View {
 private struct WidgetBackground: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 17.0, *) {
-            // 全局玻璃拟态：不依赖用户在主屏切 Clear/Tinted 外观。
-            //
-            // 事实边界（Apple 文档 + WWDC25 Session 278）：widget 的系统玻璃背景
-            // 是系统按主屏外观档位自己画的，第三方扩展没有 API 强制；.glassEffect
-            // 塞进 widget 会被忽略。所以这里在 containerBackground 里自绘一张
-            // 磨砂玻璃卡——Default 外观下也呈现玻璃质感，Clear 下系统仍会移除
-            // 本背景换成它的主题玻璃，两套观感统一，都像玻璃。
-            //
-            // 用到的 API 全部 ≤ iOS 15（Material/ContainerRelativeShape/strokeBorder），
-            // 与编译目标 15.0 一致，不会触发 availability 编译错误。
-            content.containerBackground(for: .widget) {
-                ZStack {
-                    // 底材：磨砂材质，提供真实的模糊颗粒
-                    ContainerRelativeShape()
-                        .fill(Material.regularMaterial)
-                    // 折射高光：左上 → 右下的斜向冷白渐变，模拟玻璃对光的斜切
-                    ContainerRelativeShape()
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color.white.opacity(0.26),
-                                    Color.white.opacity(0.04),
-                                    Color.clear
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                    // 边缘高光：玻璃描边，撑出液态玻璃的亮边
-                    ContainerRelativeShape()
-                        .strokeBorder(Color.white.opacity(0.42), lineWidth: 0.8)
-                }
-            }
+            // 背景交给系统 Liquid Glass（对齐豆包方案 / Apple WWDC25 s278）：
+            // containerBackground 声明为可移除，Clear/Tinted 外观下系统自动移除
+            // 自定义背景、叠加它的液态玻璃材质，底层透出桌面壁纸。
+            // 绝不能自绘磨砂灰底板（上一版的错）——系统消不掉，就变成死灰卡片。
+            // .clear 表示本 widget 自身不贡献任何底色，完全交给系统渲染。
+            content.containerBackground(.clear, for: .widget)
         } else { content }
     }
 }
