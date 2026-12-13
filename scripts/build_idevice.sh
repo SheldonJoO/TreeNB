@@ -102,6 +102,33 @@ python3 "$ROOT/scripts/patch_idevice_identity.py" "$SRC"
 grep -q 'TreeNB\[B1p\]' "$SRC/ffi/src/pairing_host.rs" \
   || die "B1p 补丁未写入 $SRC/ffi/src/pairing_host.rs"
 
+# ---- 1d. 【iOS27 栈溢出修复】把 aws-lc-sys 的 -O0 收窄到单点 ----
+# idevice-src 是每次从 codeload 解压的临时源码（build/ 被 gitignore），
+# 所以 override 必须由本脚本在解压后幂等注入，不能只改本地 Cargo.toml。
+# 背景：全局 CARGO_PROFILE_RELEASE_OPT_LEVEL=0 把整个 Rust FFI 降到 -O0，
+# 栈帧膨胀数倍，真机 incident E980805F 在 com.treenb.idevice.ffi 队列上
+# 六帧递归重复 5 次撞穿 544KB Stack Guard（esr=0x92000047 写越界）。
+python3 - "$SRC/Cargo.toml" <<'PYPROF'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+marker = '[profile.release.package.aws-lc-sys]'
+if marker not in s:
+    block = (
+        '\n# TreeNB[iOS27-stack]: aws-lc-sys 的 NO_ASM 纯 C 构建要求 opt-level=0，\n'
+        '# 但绝不能全局 -O0（会把 FFI 栈帧撑大导致真机栈溢出）。只给这一家开 -O0。\n'
+        + marker + '\n'
+        'opt-level = 0\n'
+    )
+    s = s.rstrip() + '\n' + block
+    open(p, 'w', encoding='utf-8').write(s)
+    print('  profile override 已注入: aws-lc-sys opt-level=0, 其余沿用 -Oz')
+else:
+    print('  profile override 已存在，跳过')
+PYPROF
+grep -q '\[profile.release.package.aws-lc-sys\]' "$SRC/Cargo.toml" \
+  || die "profile override 未写入 $SRC/Cargo.toml"
+
 # ---- 2. 只编 iOS device arm64，default features + location_simulation ----
 # default 已含 dvt / tunnel_tcp_stack / remote_pairing（IdeviceGateway.swift 需要的
 # tunnel_create_rppairing_with_options 在其中），所以只需追加 obfuscate + location_simulation。
@@ -119,15 +146,18 @@ cd "$SRC/ffi"
 # 解法：aws-lc-sys 官方环境变量 AWS_LC_SYS_NO_ASM=1 走纯 C（OPENSSL_NO_ASM），
 #   汇编 object 根本不生成。约束（源码 builder/{cc,cmake}_builder.rs 实测）：
 #   · is_no_asm() 为真时强制走 cmake_builder，它只允许 opt_level==""0"；
-#   · 故必须用 CARGO_PROFILE_RELEASE_OPT_LEVEL=0 覆盖 workspace 的 "z" profile，
-#     否则 panic "AWS_LC_SYS_NO_ASM only allowed for debug builds!"。
-# 验证（本地 Xcode14 + aarch64-apple-ios，2026-12-13）：编过，648 个 object
-#   坏汇编 .o 归零，location_simulation(4)+pairable_host+tunnel+aws-lc EC 符号全在。
-# 代价：opt-level=0 使静态库 13.8MB → 79MB（未优化）。功能正确优先；
-#   若后续体积不可接受，改走 aws-lc-sys feature 或升级版本的路子。
+#   · 故 aws-lc-sys 需要 opt-level=0，否则 panic "AWS_LC_SYS_NO_ASM only allowed for debug builds!"。
+#
+# 【2026-12-13 栈溢出修复】绝不能全局 export CARGO_PROFILE_RELEASE_OPT_LEVEL=0：
+#   那会把整个 Rust FFI 一起降到 -O0，栈帧膨胀数倍。真机 incident E980805F 显示
+#   com.treenb.idevice.ffi 队列上 0xf6cdb4→0xf6c5c0→... 六帧递归重复 5 次，
+#   esr=0x92000047(写越界)、far 落在 Stack Guard 页 —— 544KB 线程栈被吃穿。
+#   正解：把 -O0 收窄到 aws-lc-sys 一家（见 build/idevice-src/Cargo.toml 的
+#   [profile.release.package.aws-lc-sys] opt-level=0），其余 crate 保持 -Oz，
+#   栈帧回到紧凑尺寸，递归不再爆栈。副作用：aws-lc-sys 静态库仍约 79MB，
+#   但链接只在 Swift 侧引用一处，可接受。
 export AWS_LC_SYS_NO_ASM=1
-export CARGO_PROFILE_RELEASE_OPT_LEVEL=0
-log "Xcode27 兼容：AWS_LC_SYS_NO_ASM=1 + OPT_LEVEL=0（禁用 aws-lc 汇编，纯 C）"
+log "Xcode27 兼容：AWS_LC_SYS_NO_ASM=1 + aws-lc-sys 单点 -O0（其余 -Oz，防 FFI 栈溢出）"
 BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$(xcrun --sdk iphoneos --show-sdk-path)" \
 IPHONEOS_DEPLOYMENT_TARGET=15.0 \
   cargo build --release --target aarch64-apple-ios \
