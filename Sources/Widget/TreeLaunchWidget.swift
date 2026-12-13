@@ -169,8 +169,9 @@ struct TreeLaunchWidgetView: View {
             // Clear/Tinted(accented) 模式下 app 图标保持原色（对齐联系人头像效果）。
             // widgetAccentedRenderingMode / .fullColor 都是 Image 专用且 iOS 18+。
             if #available(iOS 18.0, *) {
-                Image(uiImage: img).resizable().scaledToFit()
+                Image(uiImage: img).resizable()
                     .widgetAccentedRenderingMode(.fullColor)
+                    .scaledToFit()
                     .frame(width: 32, height: 32)
                     .clipShape(RoundedRectangle(cornerRadius: 7))
             } else {
@@ -196,8 +197,9 @@ private struct AppTile: View {
             // Clear/Tinted(accented) 模式下 app 图标保持原色，避免被系统压成白块。
             // widgetAccentedRenderingMode / .fullColor 都是 Image 专用且 iOS 18+。
             if #available(iOS 18.0, *) {
-                Image(uiImage: img).resizable().scaledToFit()
+                Image(uiImage: img).resizable()
                     .widgetAccentedRenderingMode(.fullColor)
+                    .scaledToFit()
                     .frame(width: iconSize, height: iconSize)
                     .clipShape(RoundedRectangle(cornerRadius: iconSize * 0.2237))
             } else {
