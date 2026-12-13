@@ -110,7 +110,15 @@ struct TreeLaunchWidgetView: View {
                         ForEach(entry.apps) { AppTile(app: $0, iconSize: 58) }
                     }
                 default:
-                    if #available(iOS 16.0, *) {
+                    if #available(iOS 17.0, *), family == .systemExtraLarge {
+                        // iOS 27 整页小组件：整页网格铺满已侧载 App。
+                        // .systemExtraLarge 在 iOS 17 引入（原 iPad 专属），
+                        // Xcode 27 / iOS 27 SDK 下开放给 iPhone 整页布局。
+                        // 用 == 比较而非 case 匹配，兼容低版本 SDK 编译。
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 5), spacing: 16) {
+                            ForEach(entry.apps) { AppTile(app: $0, iconSize: 68) }
+                        }
+                    } else if #available(iOS 16.0, *) {
                         switch family {
                         case .accessoryCircular:
                             if let app = entry.apps.first {
@@ -189,7 +197,9 @@ private struct AppTile: View {
 private struct WidgetBackground: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 17.0, *) {
-            content.containerBackground(for: .widget) { Color(.systemBackground) }
+            // 系统级透明：containerBackground 用 clear，让主屏壁纸/桌面直接透出。
+            // 之前用 Color(.systemBackground) 是不透明的——这是真机"透明没生效"的病灶。
+            content.containerBackground(for: .widget) { Color.clear }
         } else { content }
     }
 }
@@ -202,6 +212,11 @@ struct TreeLaunchWidget: Widget {
         var families: [WidgetFamily] = [.systemSmall, .systemMedium, .systemLarge]
         if #available(iOS 16.0, *) {
             families.append(contentsOf: [.accessoryCircular, .accessoryRectangular, .accessoryInline])
+        }
+        if #available(iOS 17.0, *) {
+            // iOS 27 整页小组件：Xcode 27 SDK 下 .systemExtraLarge 对 iPhone 生效。
+            // 低版本 SDK / 系统自动忽略，不影响既有家族。
+            families.append(.systemExtraLarge)
         }
         return families
     }

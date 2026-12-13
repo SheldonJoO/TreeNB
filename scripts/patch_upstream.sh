@@ -4113,4 +4113,51 @@ else
   warn "B1k: 未找到 $ONBOARD，跳过文案归一"
 fi
 
+# ---------------------------------------------------------------------------
+# C4. 【2026-12-13】续签后到期日不刷新修复
+#
+# 症状：TreeNB 给自己续签后系统日期恢复为 +7 天，但退后台再进仍显示续签前
+# 的剩余天数或"已过期"。
+# 根因：DatabaseManager 的 reconcileSelfFromSelfBinary() 先从新签名二进制
+# 读出正确的新到期日写进数据库；但紧随其后的"防倒退"逻辑只要发现 profile
+# creationDate 早于缓存 refreshedDate，就把 expirationDate 一起回滚成旧值。
+# 给自己续签时新 profile 的 creationDate 可能不比缓存新（系统签名/本地签名
+# 时间倒挂），于是正确的新到期日被误判为倒退、被撤销。
+# 修法：到期日回滚加一道闸——只有当新到期日确实早于缓存到期日（真倒退）时
+# 才回滚。续签的新日期更晚/相等，保留新值。refreshedDate 的防倒退逻辑不变。
+# 影响面：仅到期日写回；真·旧包覆盖仍回滚；其他 App/扩展/玻璃/widget 不动。
+# ---------------------------------------------------------------------------
+log "C4. 续签后到期日不刷新修复（DatabaseManager 回滚闸门）"
+DBM="$SSS/AltStore/Core/Model/DatabaseManager/DatabaseManager.swift"
+if [ -f "$DBM" ]; then
+  python3 - "$DBM" <<'PYC4' || { echo "FATAL[C4]: 到期日回滚闸门补丁失败" >&2; exit 14; }
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+if 'TREENB_C4_EXPIRY_GUARD' in s:
+    print('  DatabaseManager.swift: C4 已注入（幂等），跳过')
+    sys.exit(0)
+old = '''                installedApp.refreshedDate = cachedRefreshedDate
+                installedApp.expirationDate = cachedExpirationDate
+'''
+new = '''                installedApp.refreshedDate = cachedRefreshedDate
+                // TREENB_C4_EXPIRY_GUARD: 到期日只在"真倒退"时回滚。
+                // 给自己续签后新到期日晚于缓存值，必须保留（否则退后台重进
+                // 又显示旧的剩余天数/已过期）。只有新值更早才回滚。
+                if installedApp.expirationDate < cachedExpirationDate {
+                    installedApp.expirationDate = cachedExpirationDate
+                }
+'''
+if old not in s:
+    raise SystemExit('未找到 expirationDate 回滚锚点，上游结构已变')
+s = s.replace(old, new, 1)
+open(p, 'w', encoding='utf-8').write(s)
+print('  DatabaseManager.swift: 到期日回滚闸门已注入（C4）')
+PYC4
+  grep -q 'TREENB_C4_EXPIRY_GUARD' "$DBM" || { echo "FATAL[C4]: 校验失败" >&2; exit 14; }
+  ok "C4: 续签后到期日不刷新修复已注入"
+else
+  warn "C4: 未找到 $DBM，跳过（检查上游路径）"
+fi
+
 log "✅ 全部补丁执行完毕。下一步：xcodegen generate && 真机 Spike（docs/启动链改造设计.md §5）"
