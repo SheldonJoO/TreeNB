@@ -108,6 +108,26 @@ grep -q 'TreeNB\[B1p\]' "$SRC/ffi/src/pairing_host.rs" \
 # IPHONEOS_DEPLOYMENT_TARGET 对齐 App 的 15.0（justfile 上游用 17.0，15.0 更兼容）。
 log "cargo build --release --target aarch64-apple-ios (+location_simulation)"
 cd "$SRC/ffi"
+
+# ---- 2b. 【Xcode 27 链接器兼容】禁用 aws-lc 汇编，改纯 C 实现 ----
+# 病根：aws-lc-sys 0.39.0 的 BoringSSL 风格汇编 object
+#   (p521_jscalarmul.o / bignum_ksqr_32_64.o / edwards25519_scalarmuldouble.o …)
+#   带特殊节重定位，Xcode 27 的 ld_prime 链接时报
+#   "address=0xFFFFFFFFFFFFEC48 not in any section" 拒装。
+#   实测 -ld64/-Wl,-ld64/-ld_new/-ld_classic/默认 五种链接开关全部无效——
+#   问题在 object 本身，不在链接器开关。
+# 解法：aws-lc-sys 官方环境变量 AWS_LC_SYS_NO_ASM=1 走纯 C（OPENSSL_NO_ASM），
+#   汇编 object 根本不生成。约束（源码 builder/{cc,cmake}_builder.rs 实测）：
+#   · is_no_asm() 为真时强制走 cmake_builder，它只允许 opt_level==""0"；
+#   · 故必须用 CARGO_PROFILE_RELEASE_OPT_LEVEL=0 覆盖 workspace 的 "z" profile，
+#     否则 panic "AWS_LC_SYS_NO_ASM only allowed for debug builds!"。
+# 验证（本地 Xcode14 + aarch64-apple-ios，2026-12-13）：编过，648 个 object
+#   坏汇编 .o 归零，location_simulation(4)+pairable_host+tunnel+aws-lc EC 符号全在。
+# 代价：opt-level=0 使静态库 13.8MB → 79MB（未优化）。功能正确优先；
+#   若后续体积不可接受，改走 aws-lc-sys feature 或升级版本的路子。
+export AWS_LC_SYS_NO_ASM=1
+export CARGO_PROFILE_RELEASE_OPT_LEVEL=0
+log "Xcode27 兼容：AWS_LC_SYS_NO_ASM=1 + OPT_LEVEL=0（禁用 aws-lc 汇编，纯 C）"
 BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$(xcrun --sdk iphoneos --show-sdk-path)" \
 IPHONEOS_DEPLOYMENT_TARGET=15.0 \
   cargo build --release --target aarch64-apple-ios \
