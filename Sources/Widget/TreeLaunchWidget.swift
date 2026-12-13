@@ -201,9 +201,39 @@ private struct AppTile: View {
 private struct WidgetBackground: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 17.0, *) {
-            // 系统级透明：containerBackground 用 clear，让主屏壁纸/桌面直接透出。
-            // 之前用 Color(.systemBackground) 是不透明的——这是真机"透明没生效"的病灶。
-            content.containerBackground(for: .widget) { Color.clear }
+            // 全局玻璃拟态：不依赖用户在主屏切 Clear/Tinted 外观。
+            //
+            // 事实边界（Apple 文档 + WWDC25 Session 278）：widget 的系统玻璃背景
+            // 是系统按主屏外观档位自己画的，第三方扩展没有 API 强制；.glassEffect
+            // 塞进 widget 会被忽略。所以这里在 containerBackground 里自绘一张
+            // 磨砂玻璃卡——Default 外观下也呈现玻璃质感，Clear 下系统仍会移除
+            // 本背景换成它的主题玻璃，两套观感统一，都像玻璃。
+            //
+            // 用到的 API 全部 ≤ iOS 15（Material/ContainerRelativeShape/strokeBorder），
+            // 与编译目标 15.0 一致，不会触发 availability 编译错误。
+            content.containerBackground(for: .widget) {
+                ZStack {
+                    // 底材：磨砂材质，提供真实的模糊颗粒
+                    ContainerRelativeShape()
+                        .fill(Material.regularMaterial)
+                    // 折射高光：左上 → 右下的斜向冷白渐变，模拟玻璃对光的斜切
+                    ContainerRelativeShape()
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(0.26),
+                                    Color.white.opacity(0.04),
+                                    Color.clear
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                    // 边缘高光：玻璃描边，撑出液态玻璃的亮边
+                    ContainerRelativeShape()
+                        .strokeBorder(Color.white.opacity(0.42), lineWidth: 0.8)
+                }
+            }
         } else { content }
     }
 }
