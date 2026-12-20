@@ -22,10 +22,30 @@ import WidgetKit
 // MARK: - Timeline
 
 struct TreeLaunchProvider: TimelineProvider {
+    /// Widget Gallery 的预览进程读不到 Keychain / App Group（侧载 appex 的主通道），
+    /// load() 必然拿到空数组 → 进 entry.apps.isEmpty 空分支 → 那棵小树在 gallery 的
+    /// 缩放/accented 渲染里被压成一根灰线，观感上就是"添加页面预览挂了"。
+    /// 预览态直接塞假数据绕过空分支，让 gallery 正常画出图标网格。
+    /// 只在 isPreview 使用，绝不污染主屏真实时间线。
+    private static let previewApps: [TNBWidgetAppEntry] = [
+        TNBWidgetAppEntry(name: "树应用", bundleName: "preview.0", container: "", icon: ""),
+        TNBWidgetAppEntry(name: "侧载 A", bundleName: "preview.1", container: "", icon: ""),
+        TNBWidgetAppEntry(name: "侧载 B", bundleName: "preview.2", container: "", icon: ""),
+        TNBWidgetAppEntry(name: "侧载 C", bundleName: "preview.3", container: "", icon: ""),
+        TNBWidgetAppEntry(name: "工具", bundleName: "preview.4", container: "", icon: ""),
+        TNBWidgetAppEntry(name: "游戏", bundleName: "preview.5", container: "", icon: ""),
+        TNBWidgetAppEntry(name: "阅读", bundleName: "preview.6", container: "", icon: ""),
+        TNBWidgetAppEntry(name: "笔记", bundleName: "preview.7", container: "", icon: "")
+    ]
+
     func placeholder(in context: Context) -> TreeLaunchEntry {
-        TreeLaunchEntry(date: Date(), apps: [])
+        TreeLaunchEntry(date: Date(), apps: Self.previewApps)
     }
     func getSnapshot(in context: Context, completion: @escaping (TreeLaunchEntry) -> Void) {
+        if context.isPreview {
+            completion(TreeLaunchEntry(date: Date(), apps: Self.previewApps))
+            return
+        }
         completion(TreeLaunchEntry(date: Date(), apps: load()))
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<TreeLaunchEntry>) -> Void) {
@@ -81,6 +101,9 @@ private struct LaunchLabel<Content: View>: View {
 
 struct TreeLaunchWidgetView: View {
     @Environment(\.widgetFamily) private var family
+    // 深色透明 / 浅色透明：内容前景色显式跟随系统深浅。
+    // 背景透明由 descriptor hook 负责，这一层只管文字/图标在深浅两种透明下的可读性。
+    @Environment(\.colorScheme) private var colorScheme
     let entry: TreeLaunchEntry
 
     var body: some View {
@@ -88,8 +111,14 @@ struct TreeLaunchWidgetView: View {
             if entry.apps.isEmpty {
                 VStack(spacing: 4) {
                     Image(systemName: "tree.fill").font(.title3).foregroundStyle(.green)
-                    Text("树应用：暂无侧载应用").font(.caption2).multilineTextAlignment(.center)
+                    Text("树应用：暂无侧载应用")
+                        .font(.caption2)
+                        .foregroundStyle(TreeWidgetPalette.secondary(colorScheme))
+                        .multilineTextAlignment(.center)
+                        // fixedSize 防止 gallery 的缩放渲染把文字压成一根线。
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 switch family {
                 case .systemSmall:
@@ -184,10 +213,22 @@ struct TreeLaunchWidgetView: View {
     }
 }
 
+/// 深浅透明两套前景色。透明背景下没有自定义底，文字必须按系统 colorScheme 给对比色，
+/// 否则浅色透明下白字糊在浅壁纸上、深色透明下黑字糊在深壁纸上。
+private enum TreeWidgetPalette {
+    static func primary(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? .white : .black
+    }
+    static func secondary(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color.white.opacity(0.65) : Color.black.opacity(0.6)
+    }
+}
+
 private struct AppTile: View {
     let app: TNBWidgetAppEntry
     /// 图标边长，默认接近 iOS 主屏原生图标（60pt）。圆角按主屏比例 ≈ 22.37% 缩放。
     var iconSize: CGFloat = 60
+    @Environment(\.colorScheme) private var colorScheme
     var body: some View {
         LaunchLabel(app: app) { tile }
     }
@@ -217,7 +258,10 @@ private struct AppTile: View {
     private var tile: some View {
         VStack(spacing: 2) {
             iconView
-            Text(app.name).font(.caption2).lineLimit(1).foregroundStyle(.primary)
+            Text(app.name)
+                .font(.caption2)
+                .lineLimit(1)
+                .foregroundStyle(TreeWidgetPalette.primary(colorScheme))
         }
         .frame(maxWidth: .infinity)
     }
