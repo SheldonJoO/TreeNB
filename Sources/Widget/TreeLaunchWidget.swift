@@ -225,12 +225,16 @@ private struct AppTile: View {
 
 private struct WidgetBackground: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 17.0, *) {
-            // 背景交给系统 Liquid Glass（对齐豆包方案 / Apple WWDC25 s278）：
-            // containerBackground 声明为可移除，Clear/Tinted 外观下系统自动移除
-            // 自定义背景、叠加它的液态玻璃材质，底层透出桌面壁纸。
-            // 绝不能自绘磨砂灰底板（上一版的错）——系统消不掉，就变成死灰卡片。
-            // .clear 表示本 widget 自身不贡献任何底色，完全交给系统渲染。
+        if #available(iOS 26.0, *) {
+            // iOS 26+：本 widget 自带 Liquid Glass 玻璃拟态，不依赖系统 Clear 外观。
+            // .glassEffect 是开发者唯一能主动调用的公开玻璃 API（iOS 26.0+），
+            // 在内容背后渲染一块玻璃材质、底层透出壁纸；图标已用 fullColor 保色。
+            // containerBackground(.clear) 让系统容器不叠自己的底色，避免双重背景。
+            content
+                .containerBackground(.clear, for: .widget)
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22))
+        } else if #available(iOS 17.0, *) {
+            // iOS 17-25：无原生 glassEffect，背景交系统，Clear/Tinted 下由系统接管。
             content.containerBackground(.clear, for: .widget)
         } else { content }
     }
