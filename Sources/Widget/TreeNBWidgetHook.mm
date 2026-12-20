@@ -25,10 +25,11 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 
-// 我们 widget 的 kind —— 只对这个 kind 强制透明，其它 widget 原样返回。
-// 只钉「全透小组件」这个 kind（forceClear 包的那套）。
-// 「跟随系统」版 TreeLaunchWidget 不在此列，保持公开 API、跟随主屏面板。
+// 我们 widget 的 kind —— 对这些 kind 强制透明，其它 widget 原样返回。
+// 两套都钉：跟随系统版 TreeLaunchWidget + 全透版 TreeClearWidget。
+// 用户要求两套都强制 Clear 透明（跟随版此前退回纯公开 API 后不透）。
 static NSString * const kTreeNBTargetWidgetKind = @"com.openssai.app.treeClearWidget";
+static NSString * const kTreeNBLaunchWidgetKind = @"com.openssai.app.treeLaunchWidget";
 
 @interface TNBDescriptorFetchResult : NSObject <NSSecureCoding> {
     NSArray *_activityDescriptors;
@@ -74,8 +75,9 @@ static NSString * const kTreeNBTargetWidgetKind = @"com.openssai.app.treeClearWi
             NSString *kind = reinterpret_cast<id (*)(id, SEL)>(objc_msgSend)(
                 widgetDescriptor, sel_registerName("kind"));
 
-            // 只钉我们自己的 widget：强制 Clear 透明，其它一律原样。
-            if ([kind isEqualToString:kTreeNBTargetWidgetKind]) {
+            // 只钉我们自己的 widget（跟随版 + 全透版）：强制 Clear 透明，其它一律原样。
+            if ([kind isEqualToString:kTreeNBTargetWidgetKind] ||
+                [kind isEqualToString:kTreeNBLaunchWidgetKind]) {
                 id mutableWidgetDescriptor = [widgetDescriptor mutableCopy];
                 SEL removableSelector = sel_registerName("setBackgroundRemovable:");
                 SEL transparentSelector = sel_registerName("setTransparent:");
