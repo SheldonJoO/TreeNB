@@ -25,18 +25,40 @@ struct TreeLaunchProvider: TimelineProvider {
     /// Widget Gallery 的预览进程读不到 Keychain / App Group（侧载 appex 的主通道），
     /// load() 必然拿到空数组 → 进 entry.apps.isEmpty 空分支 → 那棵小树在 gallery 的
     /// 缩放/accented 渲染里被压成一根灰线，观感上就是"添加页面预览挂了"。
-    /// 预览态直接塞假数据绕过空分支，让 gallery 正常画出图标网格。
-    /// 只在 isPreview 使用，绝不污染主屏真实时间线。
-    private static let previewApps: [TNBWidgetAppEntry] = [
-        TNBWidgetAppEntry(name: "树应用", bundleName: "preview.0", container: "", icon: ""),
-        TNBWidgetAppEntry(name: "侧载 A", bundleName: "preview.1", container: "", icon: ""),
-        TNBWidgetAppEntry(name: "侧载 B", bundleName: "preview.2", container: "", icon: ""),
-        TNBWidgetAppEntry(name: "侧载 C", bundleName: "preview.3", container: "", icon: ""),
-        TNBWidgetAppEntry(name: "工具", bundleName: "preview.4", container: "", icon: ""),
-        TNBWidgetAppEntry(name: "游戏", bundleName: "preview.5", container: "", icon: ""),
-        TNBWidgetAppEntry(name: "阅读", bundleName: "preview.6", container: "", icon: ""),
-        TNBWidgetAppEntry(name: "笔记", bundleName: "preview.7", container: "", icon: "")
-    ]
+    /// 预览态塞带【真彩色图标】的假数据：iconData 为 nil 时 AppTile 走 app.fill 占位，
+    /// 会被 gallery 的 accented 模式染成深蓝方块 + 灰条（第一版就是这个，观感仍糊）。
+    /// 运行时画彩色圆角方块塞进 iconData → 触发 .widgetAccentedRenderingMode(.fullColor)
+    /// 保色分支 → gallery 显示彩色图标网格。只在 isPreview 用，不污染主屏真实时间线。
+    private static func sampleIcon(_ hue: CGFloat, _ glyph: String) -> String? {
+        let side: CGFloat = 120
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.opaque = false
+        fmt.scale = 2
+        let img = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: fmt).image { _ in
+            UIColor(hue: hue, saturation: 0.58, brightness: 0.95, alpha: 1).setFill()
+            UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: side, height: side),
+                         cornerRadius: side * 0.2237).fill()
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.boldSystemFont(ofSize: 54), .foregroundColor: UIColor.white
+            ]
+            let text = glyph as NSString
+            let w = text.size(withAttributes: attrs).width
+            text.draw(at: CGPoint(x: (side - w) / 2, y: (side - 54) / 2 - 3), withAttributes: attrs)
+        }
+        return img.pngData()?.base64EncodedString()
+    }
+
+    private static let previewApps: [TNBWidgetAppEntry] = {
+        let specs: [(String, CGFloat, String)] = [
+            ("树应用", 0.35, "树"), ("侧载 A", 0.02, "A"), ("侧载 B", 0.58, "B"),
+            ("侧载 C", 0.75, "C"), ("工具", 0.12, "工"), ("游戏", 0.88, "游"),
+            ("阅读", 0.48, "读"), ("笔记", 0.62, "记")
+        ]
+        return specs.map { name, hue, glyph in
+            TNBWidgetAppEntry(name: name, bundleName: "preview.\(name)",
+                              container: "", icon: "", iconData: sampleIcon(hue, glyph))
+        }
+    }()
 
     func placeholder(in context: Context) -> TreeLaunchEntry {
         TreeLaunchEntry(date: Date(), apps: Self.previewApps)
