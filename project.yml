@@ -702,6 +702,12 @@ targets:
       # 都有 #if WIDGET_EXTENSION/#if !WIDGET_EXTENSION 保护，不会引入主 App 依赖。
       - path: upstream/openSSS/AltStore/Intents/App Intents/RefreshAllAppsWidgetIntent.swift
       - path: upstream/openSSS/AltStore/Extensions/FileManager+URLs.swift
+      # TREENB_FORCE_CLEAR_HOOK: 强制 widget 进系统「浅色透明/深色透明」外观的
+      # 私有 descriptor hook。MRC 源码（手动 retain/release），必须对该文件单独关 ARC。
+      # 只作用于 kind=com.openssai.app.treeLaunchWidget，其余 widget 原样返回。
+      - path: Sources/Widget/TreeNBWidgetHook.mm
+        compilerFlags:
+          - -fno-objc-arc
     info:
       path: config/AltWidget-Info.plist
       properties:
