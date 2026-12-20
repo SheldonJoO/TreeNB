@@ -225,16 +225,19 @@ private struct AppTile: View {
 
 private struct WidgetBackground: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            // iOS 26+：本 widget 自带 Liquid Glass 玻璃拟态，不依赖系统 Clear 外观。
-            // .glassEffect 是开发者唯一能主动调用的公开玻璃 API（iOS 26.0+），
-            // 在内容背后渲染一块玻璃材质、底层透出壁纸；图标已用 fullColor 保色。
-            // containerBackground(.clear) 让系统容器不叠自己的底色，避免双重背景。
-            content
-                .containerBackground(.clear, for: .widget)
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22))
-        } else if #available(iOS 17.0, *) {
-            // iOS 17-25：无原生 glassEffect，背景交系统，Clear/Tinted 下由系统接管。
+        if #available(iOS 17.0, *) {
+            // 背景交给系统 Liquid Glass：把背景声明进 containerBackground（可移除），
+            // 主屏切 Clear/Tinted 外观时系统自动移除自定义背景、叠加系统玻璃，透出壁纸。
+            //
+            // 【审查记录 · 别再踩】widget 里不能自绘玻璃，三条路全堵死：
+            //  1) .glassEffect 套在 content 上 → 它的"前景效果"会把图标文字一起玻璃化/染色，
+            //     毁掉 AppTile 里逐个设的 .widgetAccentedRenderingMode(.fullColor) 保色；
+            //  2) .glassEffect 放进 .background → 与 containerBackground 并用会 clash，
+            //     变浑浊不透明；且 WidgetKit 离屏渲染下系统常覆盖掉 glassEffect；
+            //  3) .glassEffect 放进 containerBackground → 默认(fullColor)外观下系统容器
+            //     本身不透明，玻璃后面没有壁纸可透。
+            // 结论：单个 widget 无法用公开 API 强制"不跟随系统"的玻璃，这是 WidgetKit
+            // 硬限制。默认外观下保持 .clear 不自绘底色，Clear/Tinted 交系统，是最稳形态。
             content.containerBackground(.clear, for: .widget)
         } else { content }
     }
