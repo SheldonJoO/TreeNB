@@ -4160,4 +4160,61 @@ else
   warn "C4: 未找到 $DBM，跳过（检查上游路径）"
 fi
 
+# ---------------------------------------------------------------------------
+# D1. 待安装队列剔除"当前 App 自己"的 IPA。
+# 用户常从电脑侧载 TreeNB 自己的 IPA，不经过 App 内 installPending，
+# pending 条目没有成功回调清理，会永远挂在"待安装"列表。
+# 在 loadIndex() 里加对账：bundle id 等于当前 App（含 team 后缀）的条目
+# 直接剔除并删除残留 ipa/icon 文件。
+# 注意：依赖锁目录 upstream/openSSS 里不能直接改文件（prepare 会拒绝），
+# 所以必须在 patch 阶段注入。
+# ---------------------------------------------------------------------------
+PENDING="$SSS/AltStore/Shell/PendingIPAStore.swift"
+if [ -f "$PENDING" ]; then
+python3 - "$PENDING" <<'PYD1'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+if 'TREENB_D1_SELF_IPA_PRUNE' in s:
+    print('  PendingIPAStore.swift: D1 已注入（幂等），跳过')
+    sys.exit(0)
+old = '''        let existing = decoded.filter { FileManager.default.fileExists(atPath: ipaURL(for: $0).path) }
+'''
+new = '''        var existing = decoded.filter { FileManager.default.fileExists(atPath: ipaURL(for: $0).path) }
+
+        // TREENB_D1_SELF_IPA_PRUNE: an IPA for the app already running
+        // (TreeNB itself) must never sit in the 待安装 queue. Users often
+        // sideload TreeNB's own IPA from a computer, bypassing installPending()
+        // so the success callback never removes the pending entry.
+        // Bundle.main.bundleIdentifier is the one app we can identify
+        // without private APIs.
+        if let installedID = Bundle.main.bundleIdentifier
+        {
+            let isSelf: (PendingIPA) -> Bool = { item in
+                item.bundleIdentifier == installedID
+                    || item.bundleIdentifier.hasPrefix(installedID + ".")
+            }
+            if existing.contains(where: isSelf)
+            {
+                for item in decoded.filter(isSelf)
+                {
+                    try? FileManager.default.removeItem(at: ipaURL(for: item))
+                    try? FileManager.default.removeItem(at: directoryURL.appendingPathComponent(item.iconFileName))
+                }
+                existing.removeAll(where: isSelf)
+            }
+        }
+'''
+if old not in s:
+    raise SystemExit('未找到 loadIndex 的 existing 锚点，上游结构已变')
+s = s.replace(old, new, 1)
+open(p, 'w', encoding='utf-8').write(s)
+print('  PendingIPAStore.swift: 待安装剔除自身 IPA 对账已注入（D1）')
+PYD1
+  grep -q 'TREENB_D1_SELF_IPA_PRUNE' "$PENDING" || { echo "FATAL[D1]: 校验失败" >&2; exit 15; }
+  ok "D1: 待安装队列剔除自身 IPA 修复已注入"
+else
+  warn "D1: 未找到 $PENDING，跳过（检查上游路径）"
+fi
+
 log "✅ 全部补丁执行完毕。下一步：xcodegen generate && 真机 Spike（docs/启动链改造设计.md §5）"
