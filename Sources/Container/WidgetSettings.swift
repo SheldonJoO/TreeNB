@@ -14,6 +14,7 @@ import Foundation
 import UIKit
 import SwiftUI
 import WidgetKit
+import SideSign
 
 // MARK: - 快照写入器
 
@@ -127,8 +128,24 @@ enum TNBWidgetSnapshotWriter {
         let snapshot = TNBWidgetSnapshot(version: 1, apps: entries)
         TNBWidgetStore.write(snapshot)
         TNBWidgetStore.writeToAppGroup(snapshot)
+
+        // 顺带发布自身签名到期日 → 锁屏天数 widget（appex 读不到 Core Data，走 Keychain）
+        publishSelfIdentity()
+
         WidgetCenter.shared.reloadAllTimelines()
         return entries.count
+    }
+
+    /// 读 TreeNB 自身 embedded.mobileprovision 的到期日，写进 Keychain 供锁屏 widget 用。
+    private static func publishSelfIdentity() {
+        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+              let data = try? Data(contentsOf: url),
+              let profile = try? ProvisioningProfile(data: data) else { return }
+        let expiry = profile.expirationDate
+        // refreshedDate 用“到期日 - 7 天”近似（SideStore 标准续签窗口），仅供进度环比例。
+        let refreshed = expiry.addingTimeInterval(-7 * 24 * 60 * 60)
+        TNBWidgetStore.writeIdentity(TNBWidgetStore.Identity(expirationDate: expiry,
+                                                              refreshedDate: refreshed))
     }
 }
 

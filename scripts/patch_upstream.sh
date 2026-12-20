@@ -3549,21 +3549,36 @@ else
   exit 2
 fi
 
-# B2. Widget bundle 并入 TreeLaunchWidget
+# B2. Widget bundle：只保留 TreeNB 自己的两个 widget，清掉 SideStore 残留。
+#   跟随系统版 TreeLaunchWidget + 全透版 TreeClearWidget。
+#   残留（AppDetailWidget/IconLockScreenWidget/TextLockScreenWidget/
+#   ActiveAppsWidget/PairingCodeLiveActivity）全部移除，不再出现在添加小组件页。
 WB="$SSS/AltWidget/AltWidgetBundle.swift"
-if [ -f "$WB" ] && ! grep -q "TreeLaunchWidget" "$WB"; then
+if [ -f "$WB" ]; then
   python3 - "$WB" <<'PY'
 import sys, re
 p = sys.argv[1]
 s = open(p, encoding='utf-8').read()
-# 在 var body 的第一个 widget 前插入 TreeLaunchWidget()
-s = re.sub(r'(var body:\s*some Widget\s*\{\s*)',
-           r'\1        TreeLaunchWidget()\n        \n', s, count=1)
+# 1) 清掉 SideStore 残留 widget 注册（整行，含缩进与空行）
+for name in ['AppDetailWidget()', 'IconLockScreenWidget()', 'TextLockScreenWidget()',
+             'ActiveAppsWidget()', 'PairingCodeLiveActivity()']:
+    s = re.sub(r'^\s*' + re.escape(name) + r'\s*$\n?', '', s, flags=re.M)
+# 移除可能残留的 if #available(iOS 16.1, *) { PairingCode... } 空壳块
+s = re.sub(r'\n?\s*if #available\(iOS 16\.1, \*\) \{\s*\n\s*\}\s*\n?', '\n', s)
+# 2) 确保两个 TreeNB widget 都在 body 里，且顺序：跟随系统 → 全透
+if 'TreeLaunchWidget()' not in s:
+    s = re.sub(r'(var body:\s*some Widget\s*\{\s*)',
+               r'\1        TreeLaunchWidget()\n        TreeClearWidget()\n        TreeDaysWidget()\n', s, count=1)
+else:
+    if 'TreeClearWidget()' not in s:
+        s = s.replace('TreeLaunchWidget()', 'TreeLaunchWidget()\n        TreeClearWidget()', 1)
+    if 'TreeDaysWidget()' not in s:
+        s = s.replace('TreeLaunchWidget()', 'TreeLaunchWidget()\n        TreeDaysWidget()', 1)
 open(p, 'w', encoding='utf-8').write(s)
-print('  AltWidgetBundle.swift: 已并入 TreeLaunchWidget()')
+print('  AltWidgetBundle.swift: 已清理残留 widget, 保留 TreeLaunch/TreeClear/TreeDays')
 PY
 else
-  warn "AltWidgetBundle.swift 未改（文件缺失或已含 TreeLaunchWidget）"
+  warn "AltWidgetBundle.swift 未改（文件缺失）"
 fi
 
 # B3. 把 TreeNB 新增源码拷贝进上游树（让 xcodegen 能统一编译，避免重复 target 源）

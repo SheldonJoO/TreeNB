@@ -22,52 +22,15 @@ import WidgetKit
 // MARK: - Timeline
 
 struct TreeLaunchProvider: TimelineProvider {
-    /// Widget Gallery 的预览进程读不到 Keychain / App Group（侧载 appex 的主通道），
-    /// load() 必然拿到空数组 → 进 entry.apps.isEmpty 空分支 → 那棵小树在 gallery 的
-    /// 缩放/accented 渲染里被压成一根灰线，观感上就是"添加页面预览挂了"。
-    /// 预览态塞带【真彩色图标】的假数据：iconData 为 nil 时 AppTile 走 app.fill 占位，
-    /// 会被 gallery 的 accented 模式染成深蓝方块 + 灰条（第一版就是这个，观感仍糊）。
-    /// 运行时画彩色圆角方块塞进 iconData → 触发 .widgetAccentedRenderingMode(.fullColor)
-    /// 保色分支 → gallery 显示彩色图标网格。只在 isPreview 用，不污染主屏真实时间线。
-    private static func sampleIcon(_ hue: CGFloat, _ glyph: String) -> String? {
-        let side: CGFloat = 120
-        let fmt = UIGraphicsImageRendererFormat()
-        fmt.opaque = false
-        fmt.scale = 2
-        let img = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: fmt).image { _ in
-            UIColor(hue: hue, saturation: 0.58, brightness: 0.95, alpha: 1).setFill()
-            UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: side, height: side),
-                         cornerRadius: side * 0.2237).fill()
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: UIFont.boldSystemFont(ofSize: 54), .foregroundColor: UIColor.white
-            ]
-            let text = glyph as NSString
-            let w = text.size(withAttributes: attrs).width
-            text.draw(at: CGPoint(x: (side - w) / 2, y: (side - 54) / 2 - 3), withAttributes: attrs)
-        }
-        return img.pngData()?.base64EncodedString()
-    }
-
-    private static let previewApps: [TNBWidgetAppEntry] = {
-        let specs: [(String, CGFloat, String)] = [
-            ("树应用", 0.35, "树"), ("侧载 A", 0.02, "A"), ("侧载 B", 0.58, "B"),
-            ("侧载 C", 0.75, "C"), ("工具", 0.12, "工"), ("游戏", 0.88, "游"),
-            ("阅读", 0.48, "读"), ("笔记", 0.62, "记")
-        ]
-        return specs.map { name, hue, glyph in
-            TNBWidgetAppEntry(name: name, bundleName: "preview.\(name)",
-                              container: "", icon: "", iconData: sampleIcon(hue, glyph))
-        }
-    }()
-
+    /// Gallery 预览与主屏 timeline 跑在同一个 appex 进程、同一套 entitlements 下，
+    /// Keychain 通道（TNBWidgetStore）对两者一视同仁。预览直接读真实快照，
+    /// 显示【已安装 app 的真实 logo】——不再塞假数据。
+    /// （历史教训：塞假彩色图标 sampleIcon 会被 gallery 的 accented 渲染压成灰方块，
+    ///   观感就是"预览挂了"；根因是假数据分支，不是预览进程读不到数据。）
     func placeholder(in context: Context) -> TreeLaunchEntry {
-        TreeLaunchEntry(date: Date(), apps: Self.previewApps)
+        TreeLaunchEntry(date: Date(), apps: load())
     }
     func getSnapshot(in context: Context, completion: @escaping (TreeLaunchEntry) -> Void) {
-        if context.isPreview {
-            completion(TreeLaunchEntry(date: Date(), apps: Self.previewApps))
-            return
-        }
         completion(TreeLaunchEntry(date: Date(), apps: load()))
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<TreeLaunchEntry>) -> Void) {
@@ -336,6 +299,35 @@ struct TreeLaunchWidget: Widget {
         }
         .configurationDisplayName("🌲树应用")
         .description("一键打开树应用容器中已安装的应用")
+        .supportedFamilies(families)
+    }
+}
+
+/// 全透小组件：与 TreeLaunchWidget 共用数据源/视图，但 kind 独立。
+/// hook（TreeNBWidgetHook.mm）只钉这个 kind，强制 preferredBackgroundStyle=0x1(Clear) 纯全透，
+/// 不跟随系统面板。TreeLaunchWidget 保持公开 API、跟随面板——两套共存、互不干扰。
+struct TreeClearWidget: Widget {
+    let kind = "com.openssai.app.treeClearWidget"
+    private var families: [WidgetFamily] {
+        var families: [WidgetFamily] = [.systemSmall, .systemMedium, .systemLarge]
+        if #available(iOS 16.0, *) {
+            families.append(contentsOf: [.accessoryCircular, .accessoryRectangular, .accessoryInline])
+        }
+        if #available(iOS 17.0, *) {
+            families.append(.systemExtraLarge)
+        }
+        if #available(iOS 27.0, *) {
+            families.append(.systemExtraLargePortrait)
+        }
+        return families
+    }
+
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: kind, provider: TreeLaunchProvider()) { entry in
+            TreeLaunchWidgetView(entry: entry)
+        }
+        .configurationDisplayName("全透小组件")
+        .description("纯透明 · 壁纸透出（不跟随系统外观）")
         .supportedFamilies(families)
     }
 }

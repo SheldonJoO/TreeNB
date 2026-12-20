@@ -702,9 +702,13 @@ targets:
       # 都有 #if WIDGET_EXTENSION/#if !WIDGET_EXTENSION 保护，不会引入主 App 依赖。
       - path: upstream/openSSS/AltStore/Intents/App Intents/RefreshAllAppsWidgetIntent.swift
       - path: upstream/openSSS/AltStore/Extensions/FileManager+URLs.swift
-      # Widget 背景透明/深浅跟随全部走公开 API：
-      #   containerBackground(.clear, for: .widget) + widgetAccentedRenderingMode(.fullColor)
-      # 由主屏「自定义」面板接管外观，与 Muse 等上架 App 同构。不使用私有 descriptor hook。
+      # 两套 widget 共存：
+      #   · TreeLaunchWidget（跟随系统）：公开 API containerBackground(.clear)，面板接管
+      #   · TreeClearWidget（全透小组件）：私有 descriptor hook 钉死 Clear，纯透明
+      # hook 只作用于 treeClearWidget kind，MRC 源码需对该文件单独关 ARC。
+      - path: Sources/Widget/TreeNBWidgetHook.mm
+        compilerFlags:
+          - -fno-objc-arc
     info:
       path: config/AltWidget-Info.plist
       properties:

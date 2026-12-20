@@ -94,6 +94,50 @@ public enum TNBWidgetStore {
         return try? JSONDecoder().decode(TNBWidgetSnapshot.self, from: data)
     }
 
+    // MARK: - 自身签名到期日（锁屏天数 widget 用）
+    // 侧载 appex 读不到主 App 的 Core Data，所以主 App 在 refresh() 时把自己的
+    // provisioning profile 到期日写进这个独立 account，锁屏 widget 读它算剩余天数。
+
+    public static let identityAccount = "identity.v1"
+
+    public struct Identity: Codable {
+        public let expirationDate: Date
+        public let refreshedDate: Date
+    }
+
+    @discardableResult
+    public static func writeIdentity(_ identity: Identity) -> OSStatus {
+        guard let data = try? JSONEncoder().encode(identity) else { return -1 }
+        let base: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: identityAccount
+        ]
+        var add = base
+        add[kSecValueData as String] = data
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        let status = SecItemAdd(add as CFDictionary, nil)
+        if status == errSecDuplicateItem {
+            return SecItemUpdate(base as CFDictionary,
+                                 [kSecValueData as String: data] as CFDictionary)
+        }
+        return status
+    }
+
+    public static func readIdentity() -> Identity? {
+        let q: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: identityAccount,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data else { return nil }
+        return try? JSONDecoder().decode(Identity.self, from: data)
+    }
+
     // MARK: - Pending launch（widget 点击 → 主 App 冷启动直达指定 guest）
     // 存同一 Keychain group 的独立 account。冷启动 main.swift 在 UIApplicationMain
     // 之前读它，避免依赖 SceneDelegate 才拿得到的 URL 参数（那会导致残留 selected
