@@ -2,12 +2,14 @@
 //  TreeNBWidgetHook.mm
 //  TreeNB
 //
-//  强制本 App 的 widget 进入系统「浅色透明 / 深色透明」外观（Clear 模式），
-//  与主屏外观设置完全脱钩——不管系统调成默认/深色/着色，widget 只走透明。
+//  让本 App 的 widget 跟随主屏「自定义」面板（默认/深色/透明/色调 + 始终/自动）。
+//  只把目标 kind 的 descriptor 标记为 backgroundRemovable + transparent，
+//  让系统知道这个 widget 的背景可以被接管；不再写死 preferredBackgroundStyle，
+//  由面板当前选择决定实色/透明、以及透明下的浅色/深色（自动跟随系统深浅）。
 //
 //  原理：swizzle WidgetKit 私有的 WidgetExtensionXPCServer.ExportedObject 的
 //  getAllCurrentDescriptorsWithCompletion:，在 descriptor 重建时把目标 kind 的
-//  CHSMutableWidgetDescriptor 标记为 transparent + preferredBackgroundStyle=0x1(Clear)。
+//  CHSMutableWidgetDescriptor 标记为 backgroundRemovable + transparent。
 //
 //  来源与授权：
 //    - 原始实现 Jinwoo Kim (pookjw) / ClearAndBlurredWidgets, StackOverflow q/68718989
@@ -72,16 +74,15 @@ static NSString * const kTreeNBTargetWidgetKind = @"com.openssai.app.treeLaunchW
             NSString *kind = reinterpret_cast<id (*)(id, SEL)>(objc_msgSend)(
                 widgetDescriptor, sel_registerName("kind"));
 
-            // 只钉我们自己的 widget：强制 Clear 透明，其它一律原样。
+            // 只处理我们自己的 widget：放开背景可移除 + transparent，
+            // 外观（默认/深色/透明/色调、始终/自动）交给主屏自定义面板决定。
             if ([kind isEqualToString:kTreeNBTargetWidgetKind]) {
                 id mutableWidgetDescriptor = [widgetDescriptor mutableCopy];
                 SEL removableSelector = sel_registerName("setBackgroundRemovable:");
                 SEL transparentSelector = sel_registerName("setTransparent:");
-                SEL preferredStyleSelector = sel_registerName("setPreferredBackgroundStyle:");
                 BOOL supportsPatch = mutableWidgetDescriptor
                     && [mutableWidgetDescriptor respondsToSelector:removableSelector]
-                    && [mutableWidgetDescriptor respondsToSelector:transparentSelector]
-                    && [mutableWidgetDescriptor respondsToSelector:preferredStyleSelector];
+                    && [mutableWidgetDescriptor respondsToSelector:transparentSelector];
                 if (!supportsPatch) {
                     // 私有 selector 不在 → 回退原 descriptor，绝不继续走重建路径。
                     [newWidgetDescriptors addObject:widgetDescriptor];
@@ -89,13 +90,11 @@ static NSString * const kTreeNBTargetWidgetKind = @"com.openssai.app.treeLaunchW
                     continue;
                 }
 
+                // 只声明能力，不钉死样式 —— 系统据此按面板选择渲染外观。
                 reinterpret_cast<void (*)(id, SEL, BOOL)>(objc_msgSend)(
                     mutableWidgetDescriptor, removableSelector, YES);
                 reinterpret_cast<void (*)(id, SEL, BOOL)>(objc_msgSend)(
                     mutableWidgetDescriptor, transparentSelector, YES);
-                // 0x1 = Clear → 系统按浅色透明/深色透明两个变体渲染（跟随深浅外观）。
-                reinterpret_cast<void (*)(id, SEL, NSUInteger)>(objc_msgSend)(
-                    mutableWidgetDescriptor, preferredStyleSelector, 0x1);
                 [newWidgetDescriptors addObject:mutableWidgetDescriptor];
                 [mutableWidgetDescriptor release];
                 _didPatchTarget = YES;
