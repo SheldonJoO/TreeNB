@@ -60,11 +60,12 @@ struct TreeDaysWidgetView: View {
         return min(max(Double(days) * 86400 / total, 0), 1)
     }
 
-    var body: some View {
-        Group {
-            if let days = daysRemaining {
-                switch family {
-                case .accessoryCircular:
+    @ViewBuilder
+    private var daysContent: some View {
+        if let days = daysRemaining {
+            switch family {
+            case .accessoryCircular:
+                if #available(iOS 16.0, *) {
                     Gauge(value: progress) {
                         VStack(spacing: -2) {
                             Text(days < 0 ? "×" : "\(days)")
@@ -76,34 +77,46 @@ struct TreeDaysWidgetView: View {
                     }
                     .gaugeStyle(.accessoryCircularCapacity)
                     .widgetBackground(Color.clear)
-                case .accessoryRectangular:
-                    HStack(spacing: 6) {
-                        Image(systemName: "tree.fill").foregroundStyle(.green)
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(days < 0 ? "签名已过期" : "签名剩余 \(days) 天")
-                                .font(.system(size: 13, weight: .semibold))
-                            Text("🌲树应用").font(.system(size: 10))
-                        }
-                    }
-                    .widgetBackground(Color.clear)
-                default:
-                    VStack(spacing: 2) {
+                } else {
+                    VStack(spacing: -2) {
                         Text(days < 0 ? "×" : "\(days)")
-                            .font(.system(size: 34, weight: .bold, design: .rounded))
-                        Text(days < 0 ? "已过期" : "天后续签")
-                            .font(.caption)
+                            .font(.system(size: 20, weight: .bold, design: .rounded))
+                        Text(days < 0 ? "EXPIRED" : "DAYS")
+                            .font(.system(size: 8, weight: .semibold))
                     }
                     .widgetBackground(Color.clear)
                 }
-            } else {
-                // 还没写入身份（首次安装/未刷新）：显示占位，不崩。
-                VStack(spacing: -1) {
-                    Text("-").font(.system(size: 20, weight: .bold, design: .rounded))
-                    Text("DAYS").font(.system(size: 8))
+            case .accessoryRectangular:
+                HStack(spacing: 6) {
+                    Image(systemName: "tree.fill").foregroundStyle(.green)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(days < 0 ? "签名已过期" : "签名剩余 \(days) 天")
+                            .font(.system(size: 13, weight: .semibold))
+                        Text("🌲树应用").font(.system(size: 10))
+                    }
+                }
+                .widgetBackground(Color.clear)
+            default:
+                VStack(spacing: 2) {
+                    Text(days < 0 ? "×" : "\(days)")
+                        .font(.system(size: 34, weight: .bold, design: .rounded))
+                    Text(days < 0 ? "已过期" : "天后续签")
+                        .font(.caption)
                 }
                 .widgetBackground(Color.clear)
             }
+        } else {
+            // 还没写入身份（首次安装/未刷新）：显示占位，不崩。
+            VStack(spacing: -1) {
+                Text("-").font(.system(size: 20, weight: .bold, design: .rounded))
+                Text("DAYS").font(.system(size: 8))
+            }
+            .widgetBackground(Color.clear)
         }
+    }
+
+    var body: some View {
+        daysContent
     }
 }
 
@@ -112,12 +125,20 @@ struct TreeDaysWidgetView: View {
 struct TreeDaysWidget: Widget {
     let kind = "com.openssai.app.treeDaysWidget"
 
+    private var families: [WidgetFamily] {
+        var families: [WidgetFamily] = [.systemSmall]
+        if #available(iOS 16.0, *) {
+            families.append(contentsOf: [.accessoryCircular, .accessoryRectangular])
+        }
+        return families
+    }
+
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: TreeDaysProvider()) { entry in
             TreeDaysWidgetView(entry: entry)
         }
         .configurationDisplayName("🌲签名天数")
         .description("TreeNB 签名还剩几天到期")
-        .supportedFamilies([.accessoryCircular, .accessoryRectangular, .systemSmall])
+        .supportedFamilies(families)
     }
 }
