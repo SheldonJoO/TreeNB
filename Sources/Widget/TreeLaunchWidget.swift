@@ -275,8 +275,7 @@ private struct WidgetBackground: ViewModifier {
 // MARK: - Widget 定义（无 @main）
 
 struct TreeLaunchWidget: Widget {
-    // v2：换 kind 强制 WidgetKit gallery 丢弃旧预览缓存、重新生成（旧缓存是 11-app 无图标时代）。
-    let kind = "com.openssai.app.treeLaunchWidget.v2"
+    let kind = "com.openssai.app.treeLaunchWidget"
     private var families: [WidgetFamily] {
         var families: [WidgetFamily] = [.systemSmall, .systemMedium, .systemLarge]
         if #available(iOS 16.0, *) {
@@ -294,22 +293,13 @@ struct TreeLaunchWidget: Widget {
         return families
     }
 
-    @WidgetConfigurationBuilder
     var body: some WidgetConfiguration {
-        let configuration = StaticConfiguration(kind: kind, provider: TreeLaunchProvider()) { entry in
+        StaticConfiguration(kind: kind, provider: TreeLaunchProvider()) { entry in
             TreeLaunchWidgetView(entry: entry)
         }
         .configurationDisplayName("🌲树应用")
         .description("一键打开树应用容器中已安装的应用")
         .supportedFamilies(families)
-
-        // gallery 的"添加小组件"预览默认走 accented 单色渲染，把真实图标染成灰方块。
-        // 配置层强制 fullColor —— Image 级的 widgetAccentedRenderingMode 在预览里不吃。
-        if #available(iOS 17.0, *) {
-            configuration.widgetRenderingMode(.fullColor)
-        } else {
-            configuration
-        }
     }
 }
 
@@ -332,19 +322,12 @@ struct TreeClearWidget: Widget {
         return families
     }
 
-    @WidgetConfigurationBuilder
     var body: some WidgetConfiguration {
-        let configuration = StaticConfiguration(kind: kind, provider: TreeLaunchProvider()) { entry in
+        StaticConfiguration(kind: kind, provider: TreeLaunchProvider()) { entry in
             TreeLaunchWidgetView(entry: entry)
         }
         .configurationDisplayName("全透小组件")
         .description("纯透明 · 壁纸透出（不跟随系统外观）")
         .supportedFamilies(families)
-
-        if #available(iOS 17.0, *) {
-            configuration.widgetRenderingMode(.fullColor)
-        } else {
-            configuration
-        }
     }
 }
