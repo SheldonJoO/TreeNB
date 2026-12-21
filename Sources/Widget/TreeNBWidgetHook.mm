@@ -2,8 +2,10 @@
 //  TreeNBWidgetHook.mm
 //  TreeNB
 //
-//  强制本 App 的 widget 进入系统「浅色透明 / 深色透明」外观（Clear 模式），
-//  与主屏外观设置完全脱钩——不管系统调成默认/深色/着色，widget 只走透明。
+//  两套 widget 区分对待：
+//   全透版 treeClearWidget → 强制 Clear 模式，与主屏外观完全脱钩，永远纯全透。
+//   跟随版 treeLaunchWidget → 只放开背景可移除(removable)+transparent，不钉 Clear，
+//     跟随主屏面板外观（=440 包"正常透"的写法）。
 //
 //  原理：swizzle WidgetKit 私有的 WidgetExtensionXPCServer.ExportedObject 的
 //  getAllCurrentDescriptorsWithCompletion:，在 descriptor 重建时把目标 kind 的
@@ -25,10 +27,11 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 
-// 我们 widget 的 kind —— 对这些 kind 强制透明，其它 widget 原样返回。
-// 两套都钉：跟随系统版 TreeLaunchWidget + 全透版 TreeClearWidget。
-// 用户要求两套都强制 Clear 透明（跟随版此前退回纯公开 API 后不透）。
-static NSString * const kTreeNBTargetWidgetKind = @"com.openssai.app.treeClearWidget";
+// 两套 widget 的 kind：
+//   全透版 → 钉 removable + transparent + preferredStyle=0x1(Clear)，纯全透。
+//   跟随版 → 只钉 removable + transparent，不钉 Clear，跟随主屏面板（440 包写法）。
+// 其它 widget 原样返回。
+static NSString * const kTreeNBClearWidgetKind = @"com.openssai.app.treeClearWidget";
 static NSString * const kTreeNBLaunchWidgetKind = @"com.openssai.app.treeLaunchWidget";
 
 @interface TNBDescriptorFetchResult : NSObject <NSSecureCoding> {
@@ -75,37 +78,48 @@ static NSString * const kTreeNBLaunchWidgetKind = @"com.openssai.app.treeLaunchW
             NSString *kind = reinterpret_cast<id (*)(id, SEL)>(objc_msgSend)(
                 widgetDescriptor, sel_registerName("kind"));
 
-            // 只钉我们自己的 widget（跟随版 + 全透版）：强制 Clear 透明，其它一律原样。
-            if ([kind isEqualToString:kTreeNBTargetWidgetKind] ||
-                [kind isEqualToString:kTreeNBLaunchWidgetKind]) {
-                id mutableWidgetDescriptor = [widgetDescriptor mutableCopy];
-                SEL removableSelector = sel_registerName("setBackgroundRemovable:");
-                SEL transparentSelector = sel_registerName("setTransparent:");
-                SEL preferredStyleSelector = sel_registerName("setPreferredBackgroundStyle:");
-                BOOL supportsPatch = mutableWidgetDescriptor
-                    && [mutableWidgetDescriptor respondsToSelector:removableSelector]
-                    && [mutableWidgetDescriptor respondsToSelector:transparentSelector]
-                    && [mutableWidgetDescriptor respondsToSelector:preferredStyleSelector];
-                if (!supportsPatch) {
-                    // 私有 selector 不在 → 回退原 descriptor，绝不继续走重建路径。
-                    [newWidgetDescriptors addObject:widgetDescriptor];
-                    [mutableWidgetDescriptor release];
-                    continue;
-                }
+            // 判断是不是我们自己的 widget，以及是哪种。
+            BOOL isClear = [kind isEqualToString:kTreeNBClearWidgetKind];
+            BOOL isLaunch = [kind isEqualToString:kTreeNBLaunchWidgetKind];
+            if (!isClear && !isLaunch) {
+                // 其它 widget 一律原样。
+                [newWidgetDescriptors addObject:widgetDescriptor];
+                continue;
+            }
 
-                reinterpret_cast<void (*)(id, SEL, BOOL)>(objc_msgSend)(
-                    mutableWidgetDescriptor, removableSelector, YES);
-                reinterpret_cast<void (*)(id, SEL, BOOL)>(objc_msgSend)(
-                    mutableWidgetDescriptor, transparentSelector, YES);
-                // 0x1 = Clear → 系统按浅色透明/深色透明两个变体渲染（跟随深浅外观）。
+            id mutableWidgetDescriptor = [widgetDescriptor mutableCopy];
+            SEL removableSelector = sel_registerName("setBackgroundRemovable:");
+            SEL transparentSelector = sel_registerName("setTransparent:");
+            SEL preferredStyleSelector = sel_registerName("setPreferredBackgroundStyle:");
+            // 两套都要 removable + transparent；preferredStyle 只有全透版需要。
+            BOOL supportsPatch = mutableWidgetDescriptor
+                && [mutableWidgetDescriptor respondsToSelector:removableSelector]
+                && [mutableWidgetDescriptor respondsToSelector:transparentSelector];
+            if (isClear) {
+                supportsPatch = supportsPatch
+                    && [mutableWidgetDescriptor respondsToSelector:preferredStyleSelector];
+            }
+            if (!supportsPatch) {
+                // 私有 selector 不在 → 回退原 descriptor，绝不继续走重建路径。
+                [newWidgetDescriptors addObject:widgetDescriptor];
+                [mutableWidgetDescriptor release];
+                continue;
+            }
+
+            // 两套都放开背景可移除 + 透明。
+            reinterpret_cast<void (*)(id, SEL, BOOL)>(objc_msgSend)(
+                mutableWidgetDescriptor, removableSelector, YES);
+            reinterpret_cast<void (*)(id, SEL, BOOL)>(objc_msgSend)(
+                mutableWidgetDescriptor, transparentSelector, YES);
+            if (isClear) {
+                // 只有全透版钉 0x1 = Clear → 系统按浅色透明/深色透明渲染，跟主屏脱钩。
+                // 跟随版不钉 Clear，保留系统按面板外观渲染的能力（440 包写法）。
                 reinterpret_cast<void (*)(id, SEL, NSUInteger)>(objc_msgSend)(
                     mutableWidgetDescriptor, preferredStyleSelector, 0x1);
-                [newWidgetDescriptors addObject:mutableWidgetDescriptor];
-                [mutableWidgetDescriptor release];
-                _didPatchTarget = YES;
-            } else {
-                [newWidgetDescriptors addObject:widgetDescriptor];
             }
+            [newWidgetDescriptors addObject:mutableWidgetDescriptor];
+            [mutableWidgetDescriptor release];
+            _didPatchTarget = YES;
         }
 
         _widgetDescriptors = [newWidgetDescriptors copy];
