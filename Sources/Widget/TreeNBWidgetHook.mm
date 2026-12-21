@@ -32,7 +32,7 @@
 //   跟随版 → 只钉 removable + transparent，不钉 Clear，跟随主屏面板（440 包写法）。
 // 其它 widget 原样返回。
 static NSString * const kTreeNBClearWidgetKind = @"com.openssai.app.treeClearWidget";
-static NSString * const kTreeNBLaunchWidgetKind = @"com.openssai.app.treeLaunchWidget";
+static NSString * const kTreeNBLaunchWidgetKind = @"com.openssai.app.treeLaunchWidget.v2";
 
 @interface TNBDescriptorFetchResult : NSObject <NSSecureCoding> {
     NSArray *_activityDescriptors;

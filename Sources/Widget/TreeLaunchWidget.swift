@@ -275,7 +275,8 @@ private struct WidgetBackground: ViewModifier {
 // MARK: - Widget 定义（无 @main）
 
 struct TreeLaunchWidget: Widget {
-    let kind = "com.openssai.app.treeLaunchWidget"
+    // v2：换 kind 强制 WidgetKit gallery 丢弃旧预览缓存、重新生成（旧缓存是 11-app 无图标时代）。
+    let kind = "com.openssai.app.treeLaunchWidget.v2"
     private var families: [WidgetFamily] {
         var families: [WidgetFamily] = [.systemSmall, .systemMedium, .systemLarge]
         if #available(iOS 16.0, *) {
