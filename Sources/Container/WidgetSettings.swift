@@ -87,11 +87,29 @@ enum TNBWidgetSnapshotWriter {
             if let f = primary["CFBundleIconFiles"] as? String { candidates.append(f) }
         }
         candidates.append(contentsOf: ["AppIcon", "Icon", "app"])
+
+        // 1) 裸 PNG（少数老 App / 解包后图标散落在 .app 根目录）
         for name in candidates {
             let path = appURL.appendingPathComponent(name).path
             let png = path.hasSuffix(".png") ? path : path + ".png"
             if let img = UIImage(contentsOfFile: png) { return img }
             if let img = UIImage(contentsOfFile: path) { return img }
+        }
+
+        // 2) asset catalog 兜底：侧载 App 图标绝大多数编译进 Assets.car，
+        //    磁盘没有裸 PNG。用系统 Bundle + UIImage(named:in:) 走 Assets.car 解析。
+        //    bundle 名从候选里去掉扩展名/尺寸后缀（如 AppIcon60x60@2x → AppIcon）。
+        if let bundle = Bundle(url: appURL) {
+            var names = candidates.map { ($0 as NSString).deletingPathExtension }
+            names.append("AppIcon")
+            for raw in names {
+                var base = raw
+                for suffix in ["@3x", "@2x"] { base = base.replacingOccurrences(of: suffix, with: "") }
+                base = base.replacingOccurrences(of: "60x60", with: "")
+                           .replacingOccurrences(of: "76x76", with: "")
+                           .replacingOccurrences(of: "83.5x83.5", with: "")
+                if let img = UIImage(named: base, in: bundle, compatibleWith: nil) { return img }
+            }
         }
         return nil
     }
