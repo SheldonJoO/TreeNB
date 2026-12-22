@@ -4,22 +4,22 @@
   "bundleIdentifier": "com.openssai.app",
   "displayName": "树应用",
   "version": "1.4.9",
-  "systemVersion": "1.0.261130",
-  "build": "202611302216",
+  "systemVersion": "1.0.261221",
+  "build": "202612211205",
   "minimumOSVersion": "15.0",
-  "releasedAt": "2026-11-30T23:28:30+08:00",
+  "releasedAt": "2026-12-23T01:34:43+08:00",
   "mandatory": false,
   "installMode": "resign_and_install",
   "packageType": "unsigned_ipa",
-  "downloadUrl": "https://treenb.idoer.help/downloads/TreeNB-202611302216-unsigned.ipa",
-  "sha256": "86a6d8939bf31d2bda0b225a68cbe2503b806002ce41d3e1523a910dbb9fe292",
-  "size": 21119368,
+  "downloadUrl": "https://github.com/SheldonJoO/TreeNB/releases/download/v1.4.9/TreeNB-202612211205-unsigned.ipa",
+  "sha256": "577de03165818d3608fa5f3de01f6984661a88c0712f8fd2cbaf301409bb6771",
+  "size": 20110110,
   "releaseUrl": "https://github.com/SheldonJoO/TreeNB/releases/tag/v1.4.9",
   "notes": [
-    "树应用列表新增搜索、收藏、排序、宫格与详情页",
-    "卸载默认保留聊天和登录数据，彻底删除需二次确认",
-    "IPA 安装前检查结构、设备架构、最低系统与扩展",
-    "微信等应用新增无插件兼容模式与独立启动诊断",
-    "修复 guest 数据骨架路径，统计和彻底删除兼容历史数据目录"
+    "小组件两套透明共存：跟随系统版 + 全透小组件，自行选择添加",
+    "添加小组件预览显示真实已安装应用图标（asset catalog 兜底）",
+    "清理 SideStore 残留 widget，新增锁屏签名天数组件",
+    "待安装列表自动剔除已安装的自身 IPA",
+    "修复续签后到期日显示与整页小组件家族"
   ]
 }
