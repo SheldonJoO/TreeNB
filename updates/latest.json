@@ -11,7 +11,7 @@
   "mandatory": false,
   "installMode": "resign_and_install",
   "packageType": "unsigned_ipa",
-  "downloadUrl": "https://github.com/SheldonJoO/TreeNB/releases/download/v1.4.9/TreeNB-202612211205-unsigned.ipa",
+  "downloadUrl": "https://treenb.idoer.help/downloads/TreeNB-202612211205-unsigned.ipa",
   "sha256": "577de03165818d3608fa5f3de01f6984661a88c0712f8fd2cbaf301409bb6771",
   "size": 20110110,
   "releaseUrl": "https://github.com/SheldonJoO/TreeNB/releases/tag/v1.4.9",
