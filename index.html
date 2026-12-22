@@ -302,7 +302,7 @@
   var query = '?' + (sharecode ? 'sharecode=' + encodeURIComponent(sharecode) + '&' : '') + 'v=1.4.9-1205';
   function shellQuote(value) { return "'" + value.replace(/'/g, "'\\''") + "'"; }
   var script = shellQuote(base + 'install-v148.txt' + query);
-  var ipa = shellQuote(base + 'https://github.com/SheldonJoO/TreeNB/releases/download/v1.4.9/TreeNB-202612211205-unsigned.ipa' + query);
+  var ipa = shellQuote('https://github.com/SheldonJoO/TreeNB/releases/download/v1.4.9/TreeNB-202612211205-unsigned.ipa' + query);
   var engine = shellQuote(base + 'treenb-bootstrap-6c1911dd' + query);
   document.getElementById('cmd').textContent = 'wget -qO- ' + script + ' | sh -s -- ' + ipa + ' ' + engine;
 })();
