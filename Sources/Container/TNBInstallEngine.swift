@@ -75,6 +75,9 @@ final class TNBInstallEngine {
         guard let pf = PairingFileManager.shared.fetchPairingFile() else {
             throw TNBInstallError.missingPairing
         }
+        // TREENB_DIRECT_LOCKDOWN_P0: 经典直连配对文件 → 自动探测本机真实 IPv4 端点，
+        // 免回环 VPN 直连 lockdownd:62078；RPPairing 保持原回环配置不变。
+        TNBDirectLockdownProbe.autoConfigureIfNeeded(pairingFile: pf)
         try await minimuxerStart(pf, preferred: PairingFileManager.shared.preferredProtocol)
         _ = try await fetchUDID(forceLive: true)
     }
