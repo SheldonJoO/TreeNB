@@ -2,18 +2,19 @@
 //  DirectLockdownProbe.swift
 //  TreeNB
 //
-//  TREENB_DIRECT_LOCKDOWN_P0 —— 免 VPN 经典 lockdown 直连探测
+//  TREENB_LDPROBE_TRANSPORT —— 免回环 VPN 直连自检（ldprobe 绕法）
 //
-//  参照 SideKite 2.3.0 的 DirectLockdownProbe / RankedIPv4Candidate 机制。
-//  上游 minimuxer 已经具备完整经典 lockdown 链路：
-//    ConnectionConfig(.remoteServer) → DeviceConnectionManager.tcpProbe →
-//    NetworkObserverService.endpoint.update → IdeviceGateway(deviceEndpointIp:62078)
-//  唯一缺口是「remoteServerIp 填什么」（上游默认 10.7.0.1，需要回环 VPN）。
-//  本探测器枚举本机真实 IPv4 接口、逐个探测 lockdownd:62078，命中即作为直连端点，
-//  复用上游全部加密/握手/心跳，不引入私有 API，不碰 entitlements。
+//  参考实现：zhosix/ldprobe (AGPL-3.0-only), poc/LDProbe/ProbeApp.swift
+//  Copyright (c) 2026 zhosix. 本文件按其原理独立实现并保留署名与协议。
+//  原理：AF_INET6 双栈 socket + IPV6_BOUND_IF=lo0 绕过沙箱对 62078 的本地端口限制，
+//       目的与源地址用 IPv4-mapped IPv6（::ffff:<本机 IPv4>）通过 lockdownd 的
+//       iOS 26.4+ peer/source 检查；发送 QueryType 收到 com.apple.mobile.lockdown 即通。
 //
-//  安全边界：仅在配对文件为经典 lockdown 格式时启用；
-//  RPPairing 配对文件保持原回环配置不变。
+//  边界：
+//  · 仅自检 + 写 ConnectionConfig；上游网关传输层替换另立一步。
+//  · QueryType 无需配对，特权服务仍需有效 Classic pairing record。
+//  · Wi-Fi (en0) 与开启个人热点后的 bridge100 可用；纯蜂窝 pdp_ip0 与飞行模式不可用。
+//  · 全部 socket 操作在后台线程执行，绝不在 UIDocumentPicker 回调链上同步阻塞。
 //
 
 import Foundation
@@ -23,53 +24,56 @@ enum TNBDirectLockdownProbe {
 
     struct ProbeResult {
         let ip: String
+        let interface: String
         let candidateCount: Int
         let elapsedMs: Int
     }
 
-    /// 导入/启动配对文件后调用。仅当配对文件是经典 lockdown 格式时自动配置直连端点。
-    /// 未命中任何候选时保持上游默认（10.7.0.1 回环兜底），不影响既有链路。
+    /// 导入/启动配对文件后调用。仅经典 lockdown 配对文件启用，后台异步探测并写配置。
     @discardableResult
     static func autoConfigureIfNeeded(pairingFile: String?) -> ProbeResult? {
-        // TREENB_DIRECT_LOCKDOWN_PROBE_DISABLED: 真机导入经典配对文件时两次
-        // EXC_BREAKPOINT/SIGTRAP，无法符号化定位。先关探针入口做二分对照，
-        // 源码全部保留，恢复时把 #if false 改回 #if true 即可。
-        #if false
         guard let pairingFile, isClassicLockdownPairingFile(pairingFile) else {
             return nil
         }
-        let started = Date()
-        guard let hit = probe() else {
-            NSLog("[TreeNB][DirectLockdown] 未找到可达本机 IPv4 候选，保持回环兜底配置")
-            return nil
+        // 后台执行，避免阻塞 UIDocumentPicker dismiss 回调链
+        Task.detached(priority: .utility) {
+            let started = Date()
+            guard let hit = probe() else {
+                NSLog("[TreeNB][DirectLockdown] 未找到可达本机 IPv4 候选，保持回环兜底配置")
+                return
+            }
+            let elapsed = Int(Date().timeIntervalSince(started) * 1000)
+            let config = ConnectionConfig.shared
+            await MainActor.run {
+                config.useLocalVPN = false
+                config.remoteServerIp = hit.ip
+            }
+            NSLog("[TreeNB][DirectLockdown] QueryType 直连自检通过: \(hit.ip)@\(hit.interface):62078 (候选 \(hit.candidateCount), \(elapsed)ms)")
         }
-        let elapsed = Int(Date().timeIntervalSince(started) * 1000)
-        let config = ConnectionConfig.shared
-        // 异步回主线程写配置，绝不在 UIDocumentPicker 回调链上做 main.sync 阻塞等待。
-        Task { @MainActor in
-            config.useLocalVPN = false
-            config.remoteServerIp = hit.ip
-        }
-        NSLog("[TreeNB][DirectLockdown] 直连端点已配置: \(hit.ip):62078 (候选 \(hit.candidateCount), \(elapsed)ms)")
-        return ProbeResult(ip: hit.ip, candidateCount: hit.candidateCount, elapsedMs: elapsed)
-        #endif
         return nil
     }
 
-    /// 枚举本机真实 IPv4 候选并按优先级排序，逐个探测 lockdownd:62078。
-    @discardableResult
-    static func probe(port: UInt16 = 62078, timeoutMs: Int = 250) -> ProbeResult? {
+    /// 枚举候选并按 ldprobe 绕法逐个试 QueryType，返回第一个通过的真实 IPv4 接口地址。
+    static func probe(port: UInt16 = 62078) -> ProbeResult? {
         let started = Date()
         let candidates = rankedIPv4Candidates()
+        if candidates.isEmpty {
+            NSLog("[TreeNB][DirectLockdown] 无可用非 P2P IPv4 接口，请连 Wi-Fi 或开启个人热点")
+            return nil
+        }
+        let frame = queryTypeFrame()
         for candidate in candidates {
-            if tcpReachable(localIP: candidate.ip, interface: candidate.interface,
-                            port: port, timeoutMs: timeoutMs) {
+            // 两组参数取自 ldprobe PoC：目的直指本机 IP，或目的 0.0.0.0 + 绑定本地源
+            if ldProbe(destination: "::ffff:\(candidate.ip)", sourceBind: nil,
+                       port: port, frame: frame, timeoutMs: 600)
+                || ldProbe(destination: "::ffff:0.0.0.0", sourceBind: candidate.ip,
+                           port: port, frame: frame, timeoutMs: 600) {
                 let elapsed = Int(Date().timeIntervalSince(started) * 1000)
-                NSLog("[TreeNB][DirectLockdown] 命中可达候选 \(candidate.ip)@\(candidate.interface):\(port) (共 \(candidates.count) 个)")
-                return ProbeResult(ip: candidate.ip, candidateCount: candidates.count, elapsedMs: elapsed)
+                return ProbeResult(ip: candidate.ip, interface: candidate.interface,
+                                   candidateCount: candidates.count, elapsedMs: elapsed)
             }
         }
-        NSLog("[TreeNB][DirectLockdown] 探测完成，\(candidates.count) 个候选均不可达")
+        NSLog("[TreeNB][DirectLockdown] \(candidates.count) 个候选 QueryType 均未通过，请检查配对文件与系统版本(iOS 26.4+)")
         return nil
     }
 
@@ -78,8 +82,8 @@ enum TNBDirectLockdownProbe {
         let interface: String
     }
 
-    /// 用 getifaddrs 枚举所有 IPv4 地址，排除 loopback / link-local / 未指定地址。
-    /// 排序：物理网卡与热点接口（en* / bridge* / pdp*）优先，虚拟隧道（utun*）最后。
+    /// getifaddrs 枚举非 loopback、非 link-local、非 P2P、非 utun 的 IPv4 地址。
+    /// en0（Wi-Fi）/ bridge100（个人热点）优先，pdp_ip*（蜂窝点对点）排除。
     static func rankedIPv4Candidates() -> [Candidate] {
         var ifaceHead: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&ifaceHead) == 0, let head = ifaceHead else { return [] }
@@ -95,6 +99,12 @@ enum TNBDirectLockdownProbe {
             let addr = cursor.pointee.ifa_addr
             guard let addr, addr.pointee.sa_family == AF_INET else { continue }
             let name = String(cString: cursor.pointee.ifa_name)
+            let lower = name.lowercased()
+            // 排除 loopback / utun / pdp_ip*（点对点不回环）
+            if lower.hasPrefix("lo") || lower.hasPrefix("utun") || lower.hasPrefix("pdp_ip") { continue }
+            let flags = cursor.pointee.ifa_flags
+            if (flags & UInt32(IFF_POINTOPOINT)) != 0 { continue }
+
             let sin = withUnsafePointer(to: addr) { ptr -> sockaddr_in in
                 ptr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee }
             }
@@ -102,18 +112,13 @@ enum TNBDirectLockdownProbe {
             var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
             guard inet_ntop(AF_INET, &host, &buf, socklen_t(buf.count)) != nil else { continue }
             let ip = String(cString: buf)
-
-            // 排除 loopback、link-local、0.0.0.0
             if ip.hasPrefix("127.") || ip.hasPrefix("169.254.") || ip == "0.0.0.0" { continue }
-            // 排除虚拟隧道接口（utun 是回环 VPN 地址，不是 SideKite 直连要找的本机真实网卡）
-            let lower = name.lowercased()
-            if lower.hasPrefix("utun") { continue }
             guard seen.insert(ip).inserted else { continue }
 
             let rank: Int
-            if lower.hasPrefix("en") { rank = 0 }        // Wi-Fi / 以太网 / 个人热点
-            else if lower.hasPrefix("bridge") { rank = 1 }
-            else if lower.hasPrefix("pdp") || lower.hasPrefix("ipd") { rank = 2 } // 蜂窝数据接口
+            if lower == "en0" { rank = 0 }
+            else if lower.hasPrefix("bridge") { rank = 1 }   // 个人热点 bridge100
+            else if lower.hasPrefix("en") { rank = 2 }
             else { rank = 3 }
             entries.append(Entry(ip: ip, interface: name, rank: rank))
             if cursor.pointee.ifa_next == nil { break }
@@ -123,59 +128,100 @@ enum TNBDirectLockdownProbe {
             .map { Candidate(ip: $0.ip, interface: $0.interface) }
     }
 
-    /// 参照 SideKite DirectLockdownProbe：socket → IP_BOUND_IF → bind(local) → 非阻塞 connect → poll。
-    /// 关键：必须把 socket 钉在指定物理网卡并从该网卡的源 IP 发出，让包真正从网卡绕一圈回来；
-    /// 普通裸 connect 到本机 Wi-Fi IP 在 iOS 上会被内核当本机回路处理，lockdownd 收不到。
-    private static func tcpReachable(localIP: String, interface: String, port: UInt16, timeoutMs: Int) -> Bool {
-        let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+    // MARK: - ldprobe 双栈传输
+
+    /// 4 字节大端长度 + QueryType XML plist（ldprobe PoC 同款）
+    private static func queryTypeFrame() -> Data {
+        let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+            + "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
+            + "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">"
+            + "<plist version=\"1.0\"><dict><key>Request</key><string>QueryType</string></dict></plist>"
+        let body = Data(xml.utf8)
+        var length = UInt32(body.count).bigEndian
+        var frame = Data(bytes: &length, count: 4)
+        frame.append(body)
+        return frame
+    }
+
+    /// AF_INET6 双栈 + IPV6_BOUND_IF=lo0 + IPv4-mapped IPv6 连接并校验 QueryType 响应。
+    private static func ldProbe(destination: String, sourceBind: String?,
+                                port: UInt16, frame: Data, timeoutMs: Int32) -> Bool {
+        let fd = Darwin.socket(AF_INET6, SOCK_STREAM, 0)
         guard fd >= 0 else { return false }
         defer { Darwin.close(fd) }
 
-        let ifIndex = interface.withCString { if_nametoindex($0) }
-        guard ifIndex != 0 else { return false }
-        var idx = ifIndex
-        guard setsockopt(fd, IPPROTO_IP, IP_BOUND_IF, &idx,
+        var noSigPipe: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
+        var v6only: Int32 = 0
+        setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &v6only, socklen_t(MemoryLayout<Int32>.size))
+
+        let loIndex = "lo0".withCString { if_nametoindex($0) }
+        guard loIndex != 0 else { return false }
+        var idx = loIndex
+        guard setsockopt(fd, IPPROTO_IPV6, IPV6_BOUND_IF, &idx,
                          socklen_t(MemoryLayout<UInt32>.size)) == 0 else { return false }
 
-        var localAddr = sockaddr_in()
-        localAddr.sin_len = __uint8_t(MemoryLayout<sockaddr_in>.size)
-        localAddr.sin_family = sa_family_t(AF_INET)
-        localAddr.sin_port = 0
-        guard inet_pton(AF_INET, localIP, &localAddr.sin_addr) == 1 else { return false }
-        let bindErr = withUnsafePointer(to: &localAddr) { ptr -> Int32 in
-            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+        if let sourceBind {
+            var source = sockaddr_in6()
+            source.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
+            source.sin6_family = sa_family_t(AF_INET6)
+            let mapped = "::ffff:\(sourceBind)"
+            guard mapped.withCString({ inet_pton(AF_INET6, $0, &source.sin6_addr) }) == 1 else { return false }
+            let rc = withUnsafePointer(to: &source) { ptr -> Int32 in
+                ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in6>.size))
+                }
             }
+            guard rc == 0 else { return false }
         }
-        guard bindErr == 0 else { return false }
 
         var flags = fcntl(fd, F_GETFL, 0)
         if flags >= 0 { _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK) }
 
-        var addr = sockaddr_in()
-        addr.sin_len = __uint8_t(MemoryLayout<sockaddr_in>.size)
-        addr.sin_family = sa_family_t(AF_INET)
-        addr.sin_port = port.bigEndian
-        guard inet_pton(AF_INET, localIP, &addr.sin_addr) == 1 else { return false }
-
+        var addr = sockaddr_in6()
+        addr.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
+        addr.sin6_family = sa_family_t(AF_INET6)
+        addr.sin6_port = port.bigEndian
+        guard destination.withCString({ inet_pton(AF_INET6, $0, &addr.sin6_addr) }) == 1 else { return false }
         let connectResult = withUnsafePointer(to: &addr) { ptr -> Int32 in
-            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
-                Darwin.connect(fd, sa, socklen_t(MemoryLayout<sockaddr_in>.size))
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in6>.size))
             }
         }
+        if connectResult != 0 {
+            let err = errno
+            guard err == EINPROGRESS || err == EWOULDBLOCK else { return false }
+            var pfd = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+            guard Darwin.poll(&pfd, 1, timeoutMs) > 0 else { return false }
+            var soError: Int32 = 0
+            var len = socklen_t(MemoryLayout<Int32>.size)
+            guard getsockopt(fd, SOL_SOCKET, SO_ERROR, &soError, &len) == 0, soError == 0 else { return false }
+        }
 
-        if connectResult == 0 { return true }
-        guard errno == EINPROGRESS || errno == EALREADY else { return false }
+        // 发送 QueryType 帧（非阻塞 socket 用 poll 等可写）
+        var writePfd = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+        guard Darwin.poll(&writePfd, 1, timeoutMs) > 0 else { return false }
+        let sent = frame.withUnsafeBytes { buf -> Int in
+            Darwin.send(fd, buf.baseAddress!, buf.count, 0)
+        }
+        guard sent == frame.count else { return false }
 
-        // Swift 的 Darwin 不导入 FD_ZERO/FD_SET 宏，用 poll 等价等待可写。
-        var pfd = pollfd(fd: Int32(fd), events: Int16(POLLOUT), revents: 0)
-        let ready = withUnsafeMutablePointer(to: &pfd) { Darwin.poll($0, 1, Int32(timeoutMs)) }
-        guard ready > 0 else { return false }
-
-        var soError: Int32 = 0
-        var errLen = socklen_t(MemoryLayout<Int32>.size)
-        guard getsockopt(fd, SOL_SOCKET, SO_ERROR, &soError, &errLen) == 0 else { return false }
-        return soError == 0
+        var response = Data()
+        let deadline = Date().addingTimeInterval(TimeInterval(timeoutMs) / 1000.0)
+        while Date() < deadline {
+            var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            let remain = max(0, Int32(deadline.timeIntervalSinceNow * 1000))
+            guard Darwin.poll(&pfd, 1, remain) > 0 else { break }
+            var chunk = [UInt8](repeating: 0, count: 4096)
+            let n = Darwin.recv(fd, &chunk, chunk.count, 0)
+            if n <= 0 { break }
+            response.append(chunk, count: n)
+            if response.count >= 4 {
+                let expected = Int(response.prefix(4).withUnsafeBytes { $0.load(as: UInt32.self).bigEndian })
+                if expected > 0 && response.count >= 4 + expected { break }
+            }
+        }
+        return String(data: response, encoding: .utf8)?.contains("com.apple.mobile.lockdown") == true
     }
 
     /// 经典 lockdown 配对文件识别：含 UDID / HostPrivateKey / WiFiMACAddress 等字段。
