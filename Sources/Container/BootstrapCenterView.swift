@@ -267,7 +267,7 @@ struct BootstrapCenterView: View {
             let direct = TNBDirectLockdownProbe.autoConfigureIfNeeded(pairingFile: text)
             hasPairing = PairingFileManager.shared.hasPairingFile()
             resultText = hasPairing
-                ? (direct != nil ? "配对文件已导入 ✅（免 VPN 直连 \(direct!.ip)）" : "配对文件已导入 ✅")
+                ? (direct.map { "配对文件已导入 ✅（免 VPN 直连 \($0.ip)）" } ?? "配对文件已导入 ✅")
                 : "配对文件导入后未生效，请重试。"
             showResult = true
         } catch {

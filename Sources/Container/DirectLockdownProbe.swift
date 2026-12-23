@@ -41,14 +41,10 @@ enum TNBDirectLockdownProbe {
         }
         let elapsed = Int(Date().timeIntervalSince(started) * 1000)
         let config = ConnectionConfig.shared
-        let apply = {
+        // 异步回主线程写配置，绝不在 UIDocumentPicker 回调链上做 main.sync 阻塞等待。
+        Task { @MainActor in
             config.useLocalVPN = false
             config.remoteServerIp = hit.ip
-        }
-        if Thread.isMainThread {
-            apply()
-        } else {
-            DispatchQueue.main.sync(execute: apply)
         }
         NSLog("[TreeNB][DirectLockdown] 直连端点已配置: \(hit.ip):62078 (候选 \(hit.candidateCount), \(elapsed)ms)")
         return ProbeResult(ip: hit.ip, candidateCount: hit.candidateCount, elapsedMs: elapsed)

@@ -129,7 +129,7 @@ public final class TNBDeepLinkRouter {
                 PairingFileManager.shared.persistedActiveProtocol = parsed.mode
                 // TREENB_DIRECT_LOCKDOWN_P0: 经典直连配对文件自动配置免 VPN 直连端点
                 let direct = TNBDirectLockdownProbe.autoConfigureIfNeeded(pairingFile: text)
-                let msg = direct != nil ? "配对文件已从深链导入 ✅（免 VPN 直连 \(direct!.ip)）" : "配对文件已从深链导入 ✅"
+                let msg = direct.map { "配对文件已从深链导入 ✅（免 VPN 直连 \($0.ip)）" } ?? "配对文件已从深链导入 ✅"
                 UserDefaults.standard.set(msg, forKey: "TNBootstrapLastResult")
                 NotificationCenter.default.post(name: Self.bootstrapDidImport, object: nil)
                 NSLog("[TreeNB] 配对文件深链导入成功 mode=%@", parsed.mode.rawValue)
