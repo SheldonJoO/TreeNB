@@ -31,6 +31,10 @@ enum TNBDirectLockdownProbe {
     /// 未命中任何候选时保持上游默认（10.7.0.1 回环兜底），不影响既有链路。
     @discardableResult
     static func autoConfigureIfNeeded(pairingFile: String?) -> ProbeResult? {
+        // TREENB_DIRECT_LOCKDOWN_PROBE_DISABLED: 真机导入经典配对文件时两次
+        // EXC_BREAKPOINT/SIGTRAP，无法符号化定位。先关探针入口做二分对照，
+        // 源码全部保留，恢复时把 #if false 改回 #if true 即可。
+        #if false
         guard let pairingFile, isClassicLockdownPairingFile(pairingFile) else {
             return nil
         }
@@ -48,6 +52,8 @@ enum TNBDirectLockdownProbe {
         }
         NSLog("[TreeNB][DirectLockdown] 直连端点已配置: \(hit.ip):62078 (候选 \(hit.candidateCount), \(elapsed)ms)")
         return ProbeResult(ip: hit.ip, candidateCount: hit.candidateCount, elapsedMs: elapsed)
+        #endif
+        return nil
     }
 
     /// 枚举本机真实 IPv4 候选并按优先级排序，逐个探测 lockdownd:62078。
