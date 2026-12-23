@@ -59,25 +59,31 @@ enum TNBDirectLockdownProbe {
     static func probe(port: UInt16 = 62078, timeoutMs: Int = 250) -> ProbeResult? {
         let started = Date()
         let candidates = rankedIPv4Candidates()
-        for ip in candidates {
-            if tcpReachable(ip: ip, port: port, timeoutMs: timeoutMs) {
+        for candidate in candidates {
+            if tcpReachable(localIP: candidate.ip, interface: candidate.interface,
+                            port: port, timeoutMs: timeoutMs) {
                 let elapsed = Int(Date().timeIntervalSince(started) * 1000)
-                NSLog("[TreeNB][DirectLockdown] 命中可达候选 \(ip):\(port) (共 \(candidates.count) 个)")
-                return ProbeResult(ip: ip, candidateCount: candidates.count, elapsedMs: elapsed)
+                NSLog("[TreeNB][DirectLockdown] 命中可达候选 \(candidate.ip)@\(candidate.interface):\(port) (共 \(candidates.count) 个)")
+                return ProbeResult(ip: candidate.ip, candidateCount: candidates.count, elapsedMs: elapsed)
             }
         }
         NSLog("[TreeNB][DirectLockdown] 探测完成，\(candidates.count) 个候选均不可达")
         return nil
     }
 
+    struct Candidate: Sendable {
+        let ip: String
+        let interface: String
+    }
+
     /// 用 getifaddrs 枚举所有 IPv4 地址，排除 loopback / link-local / 未指定地址。
     /// 排序：物理网卡与热点接口（en* / bridge* / pdp*）优先，虚拟隧道（utun*）最后。
-    static func rankedIPv4Candidates() -> [String] {
+    static func rankedIPv4Candidates() -> [Candidate] {
         var ifaceHead: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&ifaceHead) == 0, let head = ifaceHead else { return [] }
         defer { freeifaddrs(head) }
 
-        struct Entry { let ip: String; let rank: Int }
+        struct Entry { let ip: String; let interface: String; let rank: Int }
         var entries: [Entry] = []
         var seen = Set<String>()
 
@@ -107,18 +113,39 @@ enum TNBDirectLockdownProbe {
             else if lower.hasPrefix("bridge") { rank = 1 }
             else if lower.hasPrefix("pdp") || lower.hasPrefix("ipd") { rank = 2 } // 蜂窝数据接口
             else { rank = 3 }
-            entries.append(Entry(ip: ip, rank: rank))
+            entries.append(Entry(ip: ip, interface: name, rank: rank))
             if cursor.pointee.ifa_next == nil { break }
         }
 
-        return entries.sorted { $0.rank < $1.rank }.map { $0.ip }
+        return entries.sorted { $0.rank < $1.rank }
+            .map { Candidate(ip: $0.ip, interface: $0.interface) }
     }
 
-    /// 非阻塞 TCP connect + select 超时，不阻塞调用线程。
-    private static func tcpReachable(ip: String, port: UInt16, timeoutMs: Int) -> Bool {
+    /// 参照 SideKite DirectLockdownProbe：socket → IP_BOUND_IF → bind(local) → 非阻塞 connect → poll。
+    /// 关键：必须把 socket 钉在指定物理网卡并从该网卡的源 IP 发出，让包真正从网卡绕一圈回来；
+    /// 普通裸 connect 到本机 Wi-Fi IP 在 iOS 上会被内核当本机回路处理，lockdownd 收不到。
+    private static func tcpReachable(localIP: String, interface: String, port: UInt16, timeoutMs: Int) -> Bool {
         let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { return false }
         defer { Darwin.close(fd) }
+
+        let ifIndex = interface.withCString { if_nametoindex($0) }
+        guard ifIndex != 0 else { return false }
+        var idx = ifIndex
+        guard setsockopt(fd, IPPROTO_IP, IP_BOUND_IF, &idx,
+                         socklen_t(MemoryLayout<UInt32>.size)) == 0 else { return false }
+
+        var localAddr = sockaddr_in()
+        localAddr.sin_len = __uint8_t(MemoryLayout<sockaddr_in>.size)
+        localAddr.sin_family = sa_family_t(AF_INET)
+        localAddr.sin_port = 0
+        guard inet_pton(AF_INET, localIP, &localAddr.sin_addr) == 1 else { return false }
+        let bindErr = withUnsafePointer(to: &localAddr) { ptr -> Int32 in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard bindErr == 0 else { return false }
 
         var flags = fcntl(fd, F_GETFL, 0)
         if flags >= 0 { _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK) }
@@ -127,7 +154,7 @@ enum TNBDirectLockdownProbe {
         addr.sin_len = __uint8_t(MemoryLayout<sockaddr_in>.size)
         addr.sin_family = sa_family_t(AF_INET)
         addr.sin_port = port.bigEndian
-        guard inet_pton(AF_INET, ip, &addr.sin_addr) == 1 else { return false }
+        guard inet_pton(AF_INET, localIP, &addr.sin_addr) == 1 else { return false }
 
         let connectResult = withUnsafePointer(to: &addr) { ptr -> Int32 in
             ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
