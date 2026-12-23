@@ -138,16 +138,9 @@ enum TNBDirectLockdownProbe {
         if connectResult == 0 { return true }
         guard errno == EINPROGRESS || errno == EALREADY else { return false }
 
-        var fdSet = fd_set()
-        FD_ZERO(&fdSet)
-        FD_SET(Int32(fd), &fdSet)
-        var timeout = timeval(tv_sec: time_t(timeoutMs / 1000),
-                              tv_usec: suseconds_t((timeoutMs % 1000) * 1000))
-        let ready = withUnsafeMutablePointer(to: &fdSet) { setPtr -> Int32 in
-            withUnsafeMutablePointer(to: &timeout) { tvPtr in
-                Darwin.select(fd + 1, nil, setPtr, nil, tvPtr)
-            }
-        }
+        // Swift 的 Darwin 不导入 FD_ZERO/FD_SET 宏，用 poll 等价等待可写。
+        var pfd = pollfd(fd: Int32(fd), events: Int16(POLLOUT), revents: 0)
+        let ready = withUnsafeMutablePointer(to: &pfd) { Darwin.poll($0, 1, Int32(timeoutMs)) }
         guard ready > 0 else { return false }
 
         var soError: Int32 = 0
