@@ -4232,4 +4232,69 @@ else
   warn "D1: 未找到 $PENDING，跳过（检查上游路径）"
 fi
 
+# D2. #5 复合配对文件 ambiguous 修复（iloader / SideKite Pair 导出含双协议凭证）
+PFILE="$ROOT/upstream/openSSS/Dependencies/minimuxer/Common/PairingFile.swift"
+if [ -f "$PFILE" ]; then
+python3 - "$PFILE" <<'PYD2'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+if 'TREENB_D2_COMPOSITE_PAIRING' in s:
+    print('  PairingFile.swift: D2 已注入'); sys.exit(0)
+old = '''        if hasRemoteRP && hasLockdown {
+            throw PairingError.ambiguous("The pairing file contains credentials for both Remote Pairing and Lockdown protocols. Specify a preferred protocol to resolve ambiguity.")
+        }'''
+new = '''        if hasRemoteRP && hasLockdown {
+            // TREENB_D2_COMPOSITE_PAIRING: iloader / SideKite Pair 导出的复合配对文件
+            // 同时含 RPPairing 与 Lockdown 凭证。TreeNB 默认走经典 lockdown 直连，
+            // 不再抛 ambiguous 导致无法导入（用户无需手工拆 plist）。
+            return .lockdown
+        }'''
+if old not in s:
+    raise SystemExit('未找到 validatePairingFile 的 ambiguous 锚点，上游结构已变')
+s = s.replace(old, new, 1)
+open(p, 'w', encoding='utf-8').write(s)
+print('  PairingFile.swift: 复合配对文件默认 .lockdown 已注入（D2）')
+PYD2
+  grep -q 'TREENB_D2_COMPOSITE_PAIRING' "$PFILE" || { echo "FATAL[D2]: 校验失败" >&2; exit 16; }
+  ok "D2: 复合配对文件 ambiguous 修复已注入"
+else
+  warn "D2: 未找到 $PFILE，跳过"
+fi
+
+# D3. #3 证书到期死锁（refresh 无条件 willResign=false → 临期强制重签）
+PIPE="$ROOT/upstream/openSSS/SideStore/Core/Operations/PipelineExecutor.swift"
+if [ -f "$PIPE" ]; then
+python3 - "$PIPE" <<'PYD3'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+if 'TREENB_D3_CERT_EXPIRY_GUARD' in s:
+    print('  PipelineExecutor.swift: D3 已注入'); sys.exit(0)
+old = '''            case .verifyCertificate:
+                loggerType = VerifyCertificateOperation.self
+                var willResign = true
+                if case .refresh = appOperation { willResign = false }'''
+new = '''            case .verifyCertificate:
+                loggerType = VerifyCertificateOperation.self
+                var willResign = true
+                if case .refresh = appOperation {
+                    // TREENB_D3_CERT_EXPIRY_GUARD: 证书/profile 临期(<=2天)强制重签，
+                    // 避免 refresh 永不重签导致证书到期后 TreeNB 本体打不开的死锁。
+                    let expiry = context.installedApp?.expirationDate ?? (appOperation.app as? InstalledApp)?.expirationDate
+                    let remaining = expiry?.timeIntervalSinceNow ?? (7 * 24 * 3600)
+                    willResign = remaining <= (2 * 24 * 3600)
+                }'''
+if old not in s:
+    raise SystemExit('未找到 verifyCertificate 的 willResign 锚点，上游结构已变')
+s = s.replace(old, new, 1)
+open(p, 'w', encoding='utf-8').write(s)
+print('  PipelineExecutor.swift: 证书临期强制重签已注入（D3）')
+PYD3
+  grep -q 'TREENB_D3_CERT_EXPIRY_GUARD' "$PIPE" || { echo "FATAL[D3]: 校验失败" >&2; exit 17; }
+  ok "D3: 证书到期死锁修复已注入"
+else
+  warn "D3: 未找到 $PIPE，跳过"
+fi
+
 log "✅ 全部补丁执行完毕。下一步：xcodegen generate && 真机 Spike（docs/启动链改造设计.md §5）"

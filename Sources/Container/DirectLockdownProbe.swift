@@ -32,6 +32,10 @@ enum TNBDirectLockdownProbe {
     /// 导入/启动配对文件后调用。仅经典 lockdown 配对文件启用，后台异步探测并写配置。
     @discardableResult
     static func autoConfigureIfNeeded(pairingFile: String?) -> ProbeResult? {
+        // TREENB_DIRECT_LOCKDOWN_PROBE_DISABLED: 真机导入经典配对文件两次 SIGTRAP，
+        // 而 2305 关探针版不闪退，已坐实探针为因。保留 ldprobe 源码供传输层立项，
+        // 入口先关闭；后续按 MD 文档换传输层时再启用。
+        #if false
         guard let pairingFile, isClassicLockdownPairingFile(pairingFile) else {
             return nil
         }
@@ -50,6 +54,7 @@ enum TNBDirectLockdownProbe {
             }
             NSLog("[TreeNB][DirectLockdown] QueryType 直连自检通过: \(hit.ip)@\(hit.interface):62078 (候选 \(hit.candidateCount), \(elapsed)ms)")
         }
+        #endif
         return nil
     }
 
