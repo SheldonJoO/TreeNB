@@ -119,7 +119,9 @@ enum TNBDirectLockdownProbe {
             let flags = cursor.pointee.ifa_flags
             if (flags & UInt32(IFF_POINTOPOINT)) != 0 { continue }
 
-            let sin = withUnsafePointer(to: addr) { ptr -> sockaddr_in in
+            // addr 是 UnsafeMutablePointer<sockaddr>，必须解引用 pointee 再取地址，
+            // 否则 withUnsafePointer(to: addr) 拿到的是指针变量本身（8 字节），会越界读。
+            let sin = withUnsafePointer(to: addr.pointee) { ptr -> sockaddr_in in
                 ptr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee }
             }
             var host = sin.sin_addr
@@ -216,7 +218,8 @@ enum TNBDirectLockdownProbe {
         var writePfd = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
         guard Darwin.poll(&writePfd, 1, timeoutMs) > 0 else { return false }
         let sent = frame.withUnsafeBytes { buf -> Int in
-            Darwin.send(fd, buf.baseAddress!, buf.count, 0)
+            guard let base = buf.baseAddress else { return -1 }
+            return Darwin.send(fd, base, buf.count, 0)
         }
         guard sent == frame.count else { return false }
 
@@ -231,7 +234,10 @@ enum TNBDirectLockdownProbe {
             if n <= 0 { break }
             response.append(chunk, count: n)
             if response.count >= 4 {
-                let expected = Int(response.prefix(4).withUnsafeBytes { $0.load(as: UInt32.self).bigEndian })
+                // 逐字节拼 4 字节大端长度：Data 切片不保证 4 字节对齐，
+                // UnsafeRawBufferPointer.load(as: UInt32.self) 会触发 Swift 对齐断言(SIGTRAP)。
+                let b = Array(response.prefix(4))
+                let expected = (Int(b[0]) << 24) | (Int(b[1]) << 16) | (Int(b[2]) << 8) | Int(b[3])
                 if expected > 0 && response.count >= 4 + expected { break }
             }
         }
