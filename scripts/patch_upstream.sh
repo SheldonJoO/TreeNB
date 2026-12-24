@@ -4421,4 +4421,101 @@ else
   warn "D5: 未找到 $APPID_LIST，跳过"
 fi
 
+# D6. #6 名额概览放到用户可见的「Apple ID」页（D5 注入的 SwiftUI AppIDsListView 无入口）
+APPIDS_VC="$ROOT/upstream/openSSS/AltStore/Shell/AppleIDsViewController.swift"
+if [ -f "$APPIDS_VC" ]; then
+python3 - "$APPIDS_VC" <<'PYD6'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+if 'TREENB_D6_APPID_QUOTA_VISIBLE' in s:
+    print('  AppleIDsViewController.swift: D6 已注入'); sys.exit(0)
+edits = [
+('''    private enum Section: Int, CaseIterable
+    {
+        case teams
+        case add
+    }''',
+ '''    private enum Section: Int, CaseIterable
+    {
+        case teams
+        case add
+        case quota // TREENB_D6_APPID_QUOTA_VISIBLE
+    }'''),
+('''        case .teams: return teams.isEmpty ? 1 : teams.count
+        case .add: return 1
+        case .none: return 0''',
+ '''        case .teams: return teams.isEmpty ? 1 : teams.count
+        case .add: return 1
+        case .quota:
+            let limit = UserDefaults.standard.activeAppsLimit ?? InstalledApp.freeAccountActiveAppsLimit
+            let active = (try? DatabaseManager.shared.viewContext.fetch(InstalledApp.activeAppsFetchRequest())) ?? []
+            let sorted = active.sorted { $0.expirationDate < $1.expirationDate }
+            return 2 + sorted.count
+        case .none: return 0'''),
+('''        case .add:
+            let cell = tableView.dequeueReusableCell(withIdentifier: SettingRowCell.reuseIdentifier, for: indexPath) as! SettingRowCell
+            cell.configureCardBackground(position: .single)
+            cell.configure(
+                iconSystemName: "plus.circle", iconTint: ShellTheme.accentColor,
+                title: NSLocalizedString("Add Apple ID", comment: ""))
+            return cell
+
+        case .none:''',
+ '''        case .add:
+            let cell = tableView.dequeueReusableCell(withIdentifier: SettingRowCell.reuseIdentifier, for: indexPath) as! SettingRowCell
+            cell.configureCardBackground(position: .single)
+            cell.configure(
+                iconSystemName: "plus.circle", iconTint: ShellTheme.accentColor,
+                title: NSLocalizedString("Add Apple ID", comment: ""))
+            return cell
+
+        case .quota: // TREENB_D6_APPID_QUOTA_VISIBLE
+            let limit = UserDefaults.standard.activeAppsLimit ?? InstalledApp.freeAccountActiveAppsLimit
+            let active = (try? DatabaseManager.shared.viewContext.fetch(InstalledApp.activeAppsFetchRequest())) ?? []
+            let sorted = active.sorted { $0.expirationDate < $1.expirationDate }
+            let fmt = DateFormatter()
+            fmt.dateStyle = .medium
+            fmt.timeStyle = .short
+            let rows: [(String, String)] = {
+                var r: [(String, String)] = [
+                    ("App ID 活跃名额", "\\(active.count) / \\(limit)"),
+                    ("剩余可用名额", "\\(max(limit - active.count, 0))")
+                ]
+                for app in sorted {
+                    r.append((app.name.isEmpty ? app.bundleIdentifier : app.name,
+                              fmt.string(from: app.expirationDate)))
+                }
+                return r
+            }()
+            let cell = tableView.dequeueReusableCell(withIdentifier: SettingRowCell.reuseIdentifier, for: indexPath) as! SettingRowCell
+            let pos: ShellCardPosition = indexPath.row == 0 ? .top : (indexPath.row == rows.count - 1 ? .bottom : .middle)
+            cell.configureCardBackground(position: pos)
+            cell.configure(iconSystemName: "number", iconTint: ShellTheme.accentColor,
+                           title: rows[indexPath.row].0, value: rows[indexPath.row].1)
+            return cell
+
+        case .none:'''),
+('''        case .add:
+            signIn()
+        case .none:''',
+ '''        case .add:
+            signIn()
+        case .quota:
+            break
+        case .none:'''),
+]
+for old, new in edits:
+    if old not in s:
+        raise SystemExit('D6 锚点未命中，上游结构已变')
+    s = s.replace(old, new, 1)
+open(p, 'w', encoding='utf-8').write(s)
+print('  AppleIDsViewController.swift: 可见名额概览已注入（D6）')
+PYD6
+  grep -q 'TREENB_D6_APPID_QUOTA_VISIBLE' "$APPIDS_VC" || { echo "FATAL[D6]: 校验失败" >&2; exit 20; }
+  ok "D6: Apple ID 页面可见名额概览已注入"
+else
+  warn "D6: 未找到 $APPIDS_VC，跳过"
+fi
+
 log "✅ 全部补丁执行完毕。下一步：xcodegen generate && 真机 Spike（docs/启动链改造设计.md §5）"
