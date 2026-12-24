@@ -382,10 +382,9 @@ targets:
       # 只把它写进 scheme 的 Build/Archive entries 只会"编译"扩展，不会嵌入 IPA。
       - target: AltWidgetExtension
         embed: true
-      # TREENB_LIVEPROCESS: LiveContainer 多进程扩展进程（AR Viewer 扩展点）。
-      # guest 跑在独立 appex 进程里，主 App 只做管理面，dock 切换不重启。
-      - target: LiveProcess
-        embed: true
+      # TREENB_LIVEPROCESS: LiveProcess.appex 尚缺 LiveContainerShared 运行符号
+      # （_LCRunGuestExtension / _LiveContainerMain / LCSharedUtils / performHookDyldApi），
+      # 暂不 embed / 不进 Archive scheme，避免拖死整包；多进程 + dock 另行补齐后再启用。
       # openSSS 原有的 SPM 依赖（主壳签名/续签/应用源全靠这些）
       - package: SideSign
         product: SideSign
@@ -812,7 +811,7 @@ schemes:
         ZSign: all
         TreeNB: all
         AltWidgetExtension: all
-        LiveProcess: all
+        # LiveProcess: all  # 暂不进 Archive，待补齐 LiveContainerShared 符号后启用
     run:
       target: TreeNB
     archive:

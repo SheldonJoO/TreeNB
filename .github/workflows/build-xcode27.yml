@@ -77,7 +77,7 @@ jobs:
           mkdir -p build
           # ring 0.17.14 预编译汇编 object 被 Xcode 27 新链接器(ld_prime)拒绝。
           # 编译产物已缓存，逐个换链接开关只需重链（秒级），命中即停。
-          FLAGS=( "-ld64" "-Wl,-ld64" "-ld_new" "-ld_classic" "" )
+          FLAGS=( "" )   # Xcode 27.1 已移除 -ld64/-ld_classic（会被当成 -l d64 或忽略），默认链接器即可
           LINK_OK=0
           for FLAG in "${FLAGS[@]}"; do
             echo "=== try linker flag: '${FLAG}' ==="
