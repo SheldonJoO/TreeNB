@@ -4297,4 +4297,128 @@ else
   warn "D3: 未找到 $PIPE，跳过"
 fi
 
+# D4. #4 重签本体后已签名 app 不显示（换 bundle id → 新容器数据库空）
+INSTALL_OP="$ROOT/upstream/openSSS/SideStore/Core/Operations/PipelineOperations/InstallAppOperation.swift"
+APP_DELEGATE="$ROOT/upstream/openSSS/AltStore/AppDelegate.swift"
+if [ -f "$INSTALL_OP" ] && [ -f "$APP_DELEGATE" ]; then
+python3 - "$INSTALL_OP" "$APP_DELEGATE" <<'PYD4'
+import sys
+p1, p2 = sys.argv[1], sys.argv[2]
+s1 = open(p1, encoding='utf-8').read()
+s2 = open(p2, encoding='utf-8').read()
+if 'TREENB_D4_RESIGN_LIST_RESTORE' in s1 and 'TREENB_D4_RESIGN_LIST_RESTORE' in s2:
+    print('  D4 已注入'); sys.exit(0)
+old1 = '''            let isDifferentSideStore = Self.isDifferentSideStoreContainer(installedApp, resignedAppBundle)
+            if isDifferentSideStore {'''
+new1 = '''            let isDifferentSideStore = Self.isDifferentSideStoreContainer(installedApp, resignedAppBundle)
+            if isDifferentSideStore {
+                // TREENB_D4_RESIGN_LIST_RESTORE: 重签本体换 bundle id 时会新建空数据库容器，
+                // 先把当前容器全部 active InstalledApp 序列化到 App Group 供新容器启动恢复。
+                if let appGroup = Bundle.main.altstoreAppGroup,
+                   let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) {
+                    let ctx = DatabaseManager.shared.viewContext
+                    let apps = InstalledApp.fetch(InstalledApp.activeAppsFetchRequest(), in: ctx)
+                    let list: [[String: Any]] = apps.compactMap { app in
+                        guard let data = app.serialize(format: .json),
+                              let dict = try? JSONSerialization.jsonObject(with: data, options: []) as? [String: Any] else { return nil }
+                        return dict
+                    }
+                    let out = containerURL.appendingPathComponent("StagedSelfReinstallApps.json")
+                    let payload: [String: Any] = ["lastBundlePath": Bundle.main.bundlePath, "apps": list]
+                    if let data = try? JSONSerialization.data(withJSONObject: payload, options: []) {
+                        try? data.write(to: out)
+                        debugLog("[TREENB_D4] wrote \\(list.count) active apps to StagedSelfReinstallApps.json")
+                    }
+                }'''
+if old1 not in s1:
+    raise SystemExit('D4 锚点1未命中，上游结构已变')
+s1 = s1.replace(old1, new1, 1)
+
+old2 = '''        let jsonURL = containerURL.appendingPathComponent("StagedSelfReinstall.json")
+        guard FileManager.default.fileExists(atPath: jsonURL.path) else {'''
+new2 = '''        let jsonURL = containerURL.appendingPathComponent("StagedSelfReinstall.json")
+        if !FileManager.default.fileExists(atPath: jsonURL.path) {
+            // TREENB_D4_RESIGN_LIST_RESTORE: 重签本体换 bundle id 后从 App Group 恢复全量已安装列表
+            let listURL = containerURL.appendingPathComponent("StagedSelfReinstallApps.json")
+            defer { try? FileManager.default.removeItem(at: listURL) }
+            if let data = try? Data(contentsOf: listURL),
+               let obj = (try? JSONSerialization.jsonObject(with: data, options: [])) as? [String: Any],
+               let lastPath = obj["lastBundlePath"] as? String,
+               lastPath != Bundle.main.bundlePath,
+               let apps = obj["apps"] as? [[String: Any]] {
+                let context = DatabaseManager.shared.persistentContainer.newBackgroundContext()
+                context.mergePolicy = NSMergeByPropertyObjectTrumpMergePolicy
+                context.performAndWait {
+                    for app in apps {
+                        if let appData = try? JSONSerialization.data(withJSONObject: app, options: []),
+                           (try? InstalledApp.deserialize(from: appData, format: .json, context: context)) != nil {}
+                    }
+                    try? context.save()
+                }
+                debugLog("[TREENB_D4] restored \\(apps.count) installed apps after self resign")
+            }
+            return
+        }
+        guard FileManager.default.fileExists(atPath: jsonURL.path) else {'''
+if old2 not in s2:
+    raise SystemExit('D4 锚点2未命中，上游结构已变')
+s2 = s2.replace(old2, new2, 1)
+open(p1, 'w', encoding='utf-8').write(s1)
+open(p2, 'w', encoding='utf-8').write(s2)
+print('  D4: InstallAppOperation + AppDelegate 已注入')
+PYD4
+  grep -q 'TREENB_D4_RESIGN_LIST_RESTORE' "$INSTALL_OP" && grep -q 'TREENB_D4_RESIGN_LIST_RESTORE' "$APP_DELEGATE" || { echo "FATAL[D4]: 校验失败" >&2; exit 18; }
+  ok "D4: 重签本体后已安装列表恢复已注入"
+else
+  warn "D4: 未找到目标文件，跳过"
+fi
+
+# D5. #6 App ID 名额/到期/对应软件统计
+APPID_LIST="$ROOT/upstream/openSSS/SideStore/Views/Settings/Advanced/DeveloperServices/AppIDs/AppIDsListView.swift"
+if [ -f "$APPID_LIST" ]; then
+python3 - "$APPID_LIST" <<'PYD5'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+if 'TREENB_D5_APPID_QUOTA' in s:
+    print('  D5 已注入'); sys.exit(0)
+old = '''        List {
+            Section(header: Text("Registered App IDs (\\(viewModel.appIDs.count))")) {'''
+new = '''        // TREENB_D5_APPID_QUOTA: App ID 名额 / 到期 / 对应已安装软件统计
+        let tnbLimit = UserDefaults.standard.activeAppsLimit ?? InstalledApp.freeAccountActiveAppsLimit
+        let tnbInstalled = (try? DatabaseManager.shared.viewContext.fetch(InstalledApp.fetchRequest())) ?? []
+        let tnbActive = tnbInstalled.filter { $0.isActive }
+        let tnbNextExpiry = tnbActive.map(\\.expirationDate).min()
+        let tnbDateFmt: DateFormatter = {
+            let f = DateFormatter(); f.dateStyle = .medium; f.timeStyle = .short; return f
+        }()
+        List {
+            Section(header: Text("App ID 名额概览")) {
+                HStack { Text("已注册 App ID"); Spacer(); Text("\\(viewModel.appIDs.count)").foregroundColor(.secondary) }
+                HStack { Text("免费账号活跃名额"); Spacer(); Text("\\(tnbActive.count) / \\(tnbLimit)").foregroundColor(tnbActive.count >= tnbLimit ? .orange : .secondary) }
+                HStack { Text("剩余可用名额"); Spacer(); Text("\\(max(tnbLimit - tnbActive.count, 0))").foregroundColor(.green) }
+                if let next = tnbNextExpiry {
+                    HStack { Text("最近签名到期"); Spacer(); Text(tnbDateFmt.string(from: next)).font(.caption).foregroundColor(.secondary) }
+                }
+                ForEach(tnbActive.sorted(by: { $0.expirationDate < $1.expirationDate }), id: \\.objectID) { app in
+                    HStack {
+                        Text(app.name.isEmpty ? app.bundleIdentifier : app.name).lineLimit(1)
+                        Spacer()
+                        Text(tnbDateFmt.string(from: app.expirationDate)).font(.caption2).foregroundColor(.secondary)
+                    }
+                }
+            }
+            Section(header: Text("Registered App IDs (\\(viewModel.appIDs.count))")) {'''
+if old not in s:
+    raise SystemExit('D5 锚点未命中，上游结构已变')
+s = s.replace(old, new, 1)
+open(p, 'w', encoding='utf-8').write(s)
+print('  AppIDsListView.swift: 名额统计已注入（D5）')
+PYD5
+  grep -q 'TREENB_D5_APPID_QUOTA' "$APPID_LIST" || { echo "FATAL[D5]: 校验失败" >&2; exit 19; }
+  ok "D5: App ID 名额查询已注入"
+else
+  warn "D5: 未找到 $APPID_LIST，跳过"
+fi
+
 log "✅ 全部补丁执行完毕。下一步：xcodegen generate && 真机 Spike（docs/启动链改造设计.md §5）"
