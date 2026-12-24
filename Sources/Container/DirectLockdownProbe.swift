@@ -107,16 +107,18 @@ enum TNBDirectLockdownProbe {
         var entries: [Entry] = []
         var seen = Set<String>()
 
-        var cursor = head
-        while true {
-            defer { cursor = cursor.pointee.ifa_next }
-            let addr = cursor.pointee.ifa_addr
+        var cursor: UnsafeMutablePointer<ifaddrs>? = head
+        // 必须在循环顶部推进 cursor：若在 defer 中推进，尾节点 ifa_next == nil
+        // 且非 AF_INET 时，编译器生成的 continue 会对 nil cursor 强制解包触发 SIGTRAP。
+        while let node = cursor {
+            cursor = node.pointee.ifa_next
+            let addr = node.pointee.ifa_addr
             guard let addr, addr.pointee.sa_family == AF_INET else { continue }
-            let name = String(cString: cursor.pointee.ifa_name)
+            let name = String(cString: node.pointee.ifa_name)
             let lower = name.lowercased()
             // 排除 loopback / utun / pdp_ip*（点对点不回环）
             if lower.hasPrefix("lo") || lower.hasPrefix("utun") || lower.hasPrefix("pdp_ip") { continue }
-            let flags = cursor.pointee.ifa_flags
+            let flags = node.pointee.ifa_flags
             if (flags & UInt32(IFF_POINTOPOINT)) != 0 { continue }
 
             // addr 是 UnsafeMutablePointer<sockaddr>，必须解引用 pointee 再取地址，
@@ -137,7 +139,6 @@ enum TNBDirectLockdownProbe {
             else if lower.hasPrefix("en") { rank = 2 }
             else { rank = 3 }
             entries.append(Entry(ip: ip, interface: name, rank: rank))
-            if cursor.pointee.ifa_next == nil { break }
         }
 
         return entries.sorted { $0.rank < $1.rank }
