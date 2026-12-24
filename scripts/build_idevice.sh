@@ -102,6 +102,14 @@ python3 "$ROOT/scripts/patch_idevice_identity.py" "$SRC"
 grep -q 'TreeNB\[B1p\]' "$SRC/ffi/src/pairing_host.rs" \
   || die "B1p 补丁未写入 $SRC/ffi/src/pairing_host.rs"
 
+# ---- 1c2. D12. ldprobe 传输层：TcpProvider::connect 改为 PoC 的 lo0 双栈 socket ----
+# 上游 TcpProvider 用标准 TcpStream::connect，没有 IPV6_BOUND_IF=lo0 和源地址绑定，
+# 连本机 62078 会被 iOS 沙盒直接 EPERM。Swift 侧改端口/建 62079 桥均无效
+# （ffi/src/provider.rs 的 c_addr_to_rust 只取 IP、丢弃端口）。
+python3 "$ROOT/scripts/patch_idevice_ldprobe.py" "$SRC/idevice/src/provider.rs"
+grep -q 'TreeNB\[ldprobe\]' "$SRC/idevice/src/provider.rs" \
+  || die "D12 补丁未写入 $SRC/idevice/src/provider.rs"
+
 # ---- 1d. 【iOS27 栈溢出修复】把 aws-lc-sys 的 -O0 收窄到单点 ----
 # idevice-src 是每次从 codeload 解压的临时源码（build/ 被 gitignore），
 # 所以 override 必须由本脚本在解压后幂等注入，不能只改本地 Cargo.toml。

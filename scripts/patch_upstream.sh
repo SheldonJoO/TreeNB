@@ -4541,31 +4541,11 @@ else
   warn "D7: 未找到 $SRC_STORYBOARD，跳过"
 fi
 
-# D8. ldprobe 传输层：lockdowndPort 改为 var 供本地桥运行时切换
-CONST_FILE="$ROOT/upstream/openSSS/Dependencies/minimuxer/Common/MinimuxerConstants.swift"
-if [ -f "$CONST_FILE" ]; then
-python3 - "$CONST_FILE" <<'PYD8'
-import sys
-p = sys.argv[1]
-s = open(p, encoding='utf-8').read()
-if 'TREENB_D8_LDPROBE_PORT' in s:
-    print('  MinimuxerConstants.swift: D8 已注入'); sys.exit(0)
-old = '    public static let lockdowndPort: UInt16 = 62078     // lockdown daemon port'
-new = ('    // TREENB_D8_LDPROBE_PORT: 改为 var，ldprobe 自检通过时由本地桥切换为桥端口\n'
-       '    public static var lockdowndPort: UInt16 = 62078     // lockdown daemon port')
-if old not in s:
-    raise SystemExit('D8 锚点未命中，上游结构已变')
-s = s.replace(old, new, 1)
-open(p, 'w', encoding='utf-8').write(s)
-print('  MinimuxerConstants.swift: lockdowndPort 已改为 var（D8）')
-PYD8
-  grep -q 'TREENB_D8_LDPROBE_PORT' "$CONST_FILE" || { echo "FATAL[D8]: 校验失败" >&2; exit 22; }
-  ok "D8: ldprobe 传输层端口可切换已注入"
-else
-  warn "D8: 未找到 $CONST_FILE，跳过"
-fi
+# D8. 已废弃：MinimuxerConstants.lockdowndPort 保持 let 62078
+# 根因：ffi/src/provider.rs 的 c_addr_to_rust 只取 IP、丢弃端口，Swift 侧改端口无效。
+# 传输层改由 D12（scripts/patch_idevice_ldprobe.py）在 Rust TcpProvider::connect 实现。
 
-# D9. ldprobe 传输层统一入口：AppBootManager 启动链也先过桥，覆盖安装/续签/JIT/设备管理
+# D9. ldprobe 传输层自检入口：AppBootManager 启动链与安装链共用自检（不改端口/配置）
 WRAPPER_FILE="$ROOT/upstream/openSSS/SideStore/Core/DeviceApi/MinimuxerWrapper.swift"
 if [ -f "$WRAPPER_FILE" ]; then
 python3 - "$WRAPPER_FILE" <<'PYD9'
@@ -4579,7 +4559,7 @@ old = '''func minimuxerStart(_ pairingFile: String, preferred: PairingProtocol? 
     #if targetEnvironment(simulator)'''
 new = '''func minimuxerStart(_ pairingFile: String, preferred: PairingProtocol? = nil) async throws {
     defer { debugLog("[openSSS] minimuxerStart(pairingFile) completed") }
-    // TREENB_D9_LDPROBE_BOOT: 统一传输层入口，AppBootManager 启动链与安装链共用 ldprobe 桥
+    // TREENB_D9_LDPROBE_BOOT: 统一传输层自检入口（实际连接由 Rust TcpProvider 执行）
     #if !targetEnvironment(simulator)
     await TNBLockdownTransport.ensureStarted()
     #endif
@@ -4588,15 +4568,15 @@ if old not in s:
     raise SystemExit('D9 锚点未命中，上游结构已变')
 s = s.replace(old, new, 1)
 open(p, 'w', encoding='utf-8').write(s)
-print('  MinimuxerWrapper.swift: minimuxerStart 已接入 ldprobe 桥（D9）')
+print('  MinimuxerWrapper.swift: minimuxerStart 已接入 ldprobe 自检（D9）')
 PYD9
   grep -q 'TREENB_D9_LDPROBE_BOOT' "$WRAPPER_FILE" || { echo "FATAL[D9]: 校验失败" >&2; exit 23; }
-  ok "D9: ldprobe 传输层启动链统一入口已注入"
+  ok "D9: ldprobe 传输层自检入口已注入"
 else
   warn "D9: 未找到 $WRAPPER_FILE，跳过"
 fi
 
-# D10. 每次操作前重试 ldprobe 桥，并把桥状态直接附到 VPN 报错弹窗（免去抓系统日志）
+# D10. 每次操作前重试自检，并把自检结果附到 VPN 报错弹窗（免去抓系统日志）
 if [ -f "$WRAPPER_FILE" ]; then
 python3 - "$WRAPPER_FILE" <<'PYD10'
 import sys
@@ -4606,7 +4586,7 @@ if 'TREENB_D10_LDPROBE_DIAG' in s:
     print('  MinimuxerWrapper.swift: D10 已注入'); sys.exit(0)
 old1 = '    await AppBootManager.shared.waitForBootSequence()'
 new1 = '''    await AppBootManager.shared.waitForBootSequence()
-    // TREENB_D10_LDPROBE_DIAG: 每次签名/安装/续签前确保桥已就绪（启动链失败可重试）
+    // TREENB_D10_LDPROBE_DIAG: 每次签名/安装/续签前刷新自检（启动链失败可重试）
     #if !targetEnvironment(simulator)
     await TNBLockdownTransport.ensureStartedIfNeeded()
     #endif'''
@@ -4617,8 +4597,8 @@ new2 = '''            if case .failure(let error) = await isMinimuxerReady() {
                 #if !targetEnvironment(simulator)
                 let diag = TNBLockdownTransport.diagnosticSummary
                 switch error {
-                case .noVPN(let r): throw OperationError.noVPN(reason: r + "\\n【树应用桥状态】" + diag)
-                case .invalidVPN(let r): throw OperationError.invalidVPN(reason: r + "\\n【树应用桥状态】" + diag)
+                case .noVPN(let r): throw OperationError.noVPN(reason: r + "\\n【ldprobe 传输层】" + diag)
+                case .invalidVPN(let r): throw OperationError.invalidVPN(reason: r + "\\n【ldprobe 传输层】" + diag)
                 default: break
                 }
                 #endif
@@ -4628,10 +4608,10 @@ if old1 not in s or old2 not in s:
     raise SystemExit('D10 锚点未命中，上游结构已变')
 s = s.replace(old1, new1, 1).replace(old2, new2, 1)
 open(p, 'w', encoding='utf-8').write(s)
-print('  MinimuxerWrapper.swift: 操作前重试 + 报错附桥状态已注入（D10）')
+print('  MinimuxerWrapper.swift: 操作前自检 + 报错附诊断已注入（D10）')
 PYD10
   grep -q 'TREENB_D10_LDPROBE_DIAG' "$WRAPPER_FILE" || { echo "FATAL[D10]: 校验失败" >&2; exit 24; }
-  ok "D10: 桥状态直出报错弹窗 + 操作前重试已注入"
+  ok "D10: ldprobe 诊断直出报错弹窗 + 操作前重试已注入"
 else
   warn "D10: 未找到 $WRAPPER_FILE，跳过"
 fi

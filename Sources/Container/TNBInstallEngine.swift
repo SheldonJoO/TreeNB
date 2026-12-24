@@ -76,7 +76,7 @@ final class TNBInstallEngine {
             throw TNBInstallError.missingPairing
         }
         // TREENB_LDPROBE_TRANSPORT: ldprobe 双栈自检通过则启用本地转发桥，
-        // 上游网关经 127.0.0.1:62079 直达 lockdownd:62078，代理 VPN 不用关；
+        // 上游网关经 Rust TcpProvider 的 ldprobe 双栈 socket 直连 lockdownd:62078，代理 VPN 不用关；
         // 自检失败则完全不动配置，保持原回环通道。
         await TNBLockdownTransport.ensureStarted()
         try await minimuxerStart(pf, preferred: PairingFileManager.shared.preferredProtocol)
