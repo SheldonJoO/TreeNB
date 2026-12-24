@@ -27,6 +27,7 @@ enum TNBLockdownTransport {
     private static let lock = NSLock()
     private static var started = false
     private static var enabled = false
+    private static var probeResult: TNBDirectLockdownProbe.ProbeResult?
 
     /// 签名/安装/续签前调用。自检通过 → 启动本地桥并切换上游网关；否则保持原样。
     @discardableResult
@@ -38,14 +39,16 @@ enum TNBLockdownTransport {
         lock.unlock()
 
         // 自检必须在后台线程跑，块内不做任何主线程同步等待
-        let ok = await Task.detached(priority: .utility) {
-            TNBDirectLockdownProbe.probe(port: lockdowndPort) != nil
+        let result = await Task.detached(priority: .utility) {
+            TNBDirectLockdownProbe.probe(port: lockdowndPort)
         }.value
-        guard ok else {
+        guard let result else {
+            lock.lock(); started = false; lock.unlock()
             NSLog("[TreeNB][LdprobeTransport] QueryType 自检未通过，保持原回环配置")
             return false
         }
 
+        lock.lock(); probeResult = result; lock.unlock()
         DispatchQueue.global(qos: .utility).async { acceptLoop() }
         // 上游网关端口改为桥端口（MinimuxerConstants.lockdowndPort 由 D8 注入改为 var）
         MinimuxerConstants.lockdowndPort = bridgePort
@@ -54,7 +57,7 @@ enum TNBLockdownTransport {
             ConnectionConfig.shared.remoteServerIp = "127.0.0.1"
         }
         lock.lock(); enabled = true; lock.unlock()
-        NSLog("[TreeNB][LdprobeTransport] 桥已启用 127.0.0.1:\(bridgePort) -> ldprobe 62078")
+        NSLog("[TreeNB][LdprobeTransport] 桥已启用 127.0.0.1:\(bridgePort) -> ldprobe 62078 (\(result.interface) \(result.ip), directDst=\(result.directDestination))")
         return true
     }
 
@@ -99,16 +102,21 @@ enum TNBLockdownTransport {
 
     private static func handle(_ clientFD: Int32) {
         defer { Darwin.close(clientFD) }
-        guard let candidate = TNBDirectLockdownProbe.rankedIPv4Candidates().first else {
-            NSLog("[TreeNB][LdprobeTransport] no IPv4 candidate")
+        // accept 出来的 fd 默认会发 SIGPIPE；上游关闭连接时 send 会直接杀进程，必须关掉
+        var noSigPipe: Int32 = 1
+        setsockopt(clientFD, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
+
+        lock.lock(); let result = probeResult; lock.unlock()
+        guard let result else {
+            NSLog("[TreeNB][LdprobeTransport] 无自检通过的候选")
             return
         }
-        guard let remoteFD = openLDProbe(sourceIP: candidate.ip, port: lockdowndPort) else {
-            NSLog("[TreeNB][LdprobeTransport] ldprobe connect failed for \(candidate.ip)")
+        guard let remoteFD = openLDProbe(result: result, port: lockdowndPort) else {
+            NSLog("[TreeNB][LdprobeTransport] ldprobe connect failed for \(result.ip)")
             return
         }
         defer { Darwin.close(remoteFD) }
-        NSLog("[TreeNB][LdprobeTransport] bridge connected via \(candidate.interface) \(candidate.ip)")
+        NSLog("[TreeNB][LdprobeTransport] bridge connected via \(result.interface) \(result.ip)")
 
         let group = DispatchGroup()
         DispatchQueue.global(qos: .utility).async { group.enter(); pump(clientFD, remoteFD); group.leave() }
@@ -116,8 +124,8 @@ enum TNBLockdownTransport {
         group.wait()
     }
 
-    /// AF_INET6 双栈 + IPV6_BOUND_IF=lo0 + IPv4-mapped IPv6，返回已连接 fd。
-    private static func openLDProbe(sourceIP: String, port: UInt16) -> Int32? {
+    /// AF_INET6 双栈 + IPV6_BOUND_IF=lo0 + IPv4-mapped IPv6，复用自检通过的那组参数。
+    private static func openLDProbe(result: TNBDirectLockdownProbe.ProbeResult, port: UInt16) -> Int32? {
         let fd = Darwin.socket(AF_INET6, SOCK_STREAM, 0)
         guard fd >= 0 else { return nil }
         var noSigPipe: Int32 = 1
@@ -130,26 +138,29 @@ enum TNBLockdownTransport {
         guard setsockopt(fd, IPPROTO_IPV6, IPV6_BOUND_IF, &idx,
                          socklen_t(MemoryLayout<UInt32>.size)) == 0 else { Darwin.close(fd); return nil }
 
-        var source = sockaddr_in6()
-        source.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
-        source.sin6_family = sa_family_t(AF_INET6)
-        let mapped = "::ffff:\(sourceIP)"
-        guard mapped.withCString({ inet_pton(AF_INET6, $0, &source.sin6_addr) }) == 1 else { Darwin.close(fd); return nil }
-        let bindErr = withUnsafePointer(to: &source) { ptr -> Int32 in
-            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in6>.size))
+        if !result.directDestination {
+            var source = sockaddr_in6()
+            source.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
+            source.sin6_family = sa_family_t(AF_INET6)
+            let mapped = "::ffff:\(result.ip)"
+            guard mapped.withCString({ inet_pton(AF_INET6, $0, &source.sin6_addr) }) == 1 else { Darwin.close(fd); return nil }
+            let bindErr = withUnsafePointer(to: &source) { ptr -> Int32 in
+                ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in6>.size))
+                }
             }
+            guard bindErr == 0 else { Darwin.close(fd); return nil }
         }
-        guard bindErr == 0 else { Darwin.close(fd); return nil }
 
         var flags = fcntl(fd, F_GETFL, 0)
         if flags >= 0 { _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK) }
 
+        let destIP = result.directDestination ? "::ffff:\(result.ip)" : "::ffff:0.0.0.0"
         var dest = sockaddr_in6()
         dest.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
         dest.sin6_family = sa_family_t(AF_INET6)
         dest.sin6_port = port.bigEndian
-        guard "::ffff:0.0.0.0".withCString({ inet_pton(AF_INET6, $0, &dest.sin6_addr) }) == 1 else { Darwin.close(fd); return nil }
+        guard destIP.withCString({ inet_pton(AF_INET6, $0, &dest.sin6_addr) }) == 1 else { Darwin.close(fd); return nil }
         let cr = withUnsafePointer(to: &dest) { ptr -> Int32 in
             ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
                 Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in6>.size))
@@ -175,12 +186,20 @@ enum TNBLockdownTransport {
             if ready == 0 { continue }
             if ready < 0 { break }
             let n = buf.withUnsafeMutableBytes { Darwin.recv(from, $0.baseAddress!, $0.count, 0) }
-            if n <= 0 { break }
+            if n == 0 { break }
+            if n < 0 {
+                if errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR { continue }
+                break
+            }
             var sent = 0
             while sent < n {
                 let w = buf.withUnsafeBytes { Darwin.send(to, $0.baseAddress!.advanced(by: sent), n - sent, 0) }
-                if w <= 0 { return }
-                sent += w
+                if w > 0 { sent += w; continue }
+                if w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
+                    var wpfd = pollfd(fd: to, events: Int16(POLLOUT), revents: 0)
+                    if Darwin.poll(&wpfd, 1, 5000) > 0 { continue }
+                }
+                return
             }
         }
     }

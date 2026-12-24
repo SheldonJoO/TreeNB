@@ -27,6 +27,8 @@ enum TNBDirectLockdownProbe {
         let interface: String
         let candidateCount: Int
         let elapsedMs: Int
+        /// true = 目的 ::ffff:<ip> 且不绑源；false = 目的 ::ffff:0.0.0.0 + 绑源 ::ffff:<ip>
+        let directDestination: Bool
     }
 
     /// 导入/启动配对文件后调用。仅经典 lockdown 配对文件启用，后台异步探测并写配置。
@@ -68,14 +70,21 @@ enum TNBDirectLockdownProbe {
         }
         let frame = queryTypeFrame()
         for candidate in candidates {
-            // 两组参数取自 ldprobe PoC：目的直指本机 IP，或目的 0.0.0.0 + 绑定本地源
+            // 两组参数取自 ldprobe PoC：目的直指本机 IP，或目的 0.0.0.0 + 绑定本地源。
+            // 记录真正通过的那组，供本地转发桥原样复用（避免自检走 A 模式、转发走 B 模式失败）。
             if ldProbe(destination: "::ffff:\(candidate.ip)", sourceBind: nil,
-                       port: port, frame: frame, timeoutMs: 600)
-                || ldProbe(destination: "::ffff:0.0.0.0", sourceBind: candidate.ip,
-                           port: port, frame: frame, timeoutMs: 600) {
+                       port: port, frame: frame, timeoutMs: 600) {
                 let elapsed = Int(Date().timeIntervalSince(started) * 1000)
                 return ProbeResult(ip: candidate.ip, interface: candidate.interface,
-                                   candidateCount: candidates.count, elapsedMs: elapsed)
+                                   candidateCount: candidates.count, elapsedMs: elapsed,
+                                   directDestination: true)
+            }
+            if ldProbe(destination: "::ffff:0.0.0.0", sourceBind: candidate.ip,
+                       port: port, frame: frame, timeoutMs: 600) {
+                let elapsed = Int(Date().timeIntervalSince(started) * 1000)
+                return ProbeResult(ip: candidate.ip, interface: candidate.interface,
+                                   candidateCount: candidates.count, elapsedMs: elapsed,
+                                   directDestination: false)
             }
         }
         NSLog("[TreeNB][DirectLockdown] \(candidates.count) 个候选 QueryType 均未通过，请检查配对文件与系统版本(iOS 26.4+)")
