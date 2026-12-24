@@ -47,6 +47,9 @@ settings:
       - 'TREENB=1'
     # App Group / URL scheme 归一，xcconfig 变量在 config/TreeNB.xcconfig 里定义
     APP_GROUP_IDENTIFIER: openssai.app
+    # LiveProcess.entitlements 里引用的两个变量（原 LiveContainer.xcconfig 提供）
+    APP_GROUP_SIDESTORE: group.com.SideStore.SideStore
+    APP_GROUP_ALTSTORE: group.com.kdt.livecontainer
     LC_ENGINE_MODULE: LiveContainerShared
     # openSSS 原工程工程级设置：SideSign 内部的 C 头文件搜索路径
     SYSTEM_HEADER_SEARCH_PATHS:
@@ -378,6 +381,10 @@ targets:
       # xcodegen 才会生成 Embed App Extensions 阶段把 .appex 放进 PlugIns/。
       # 只把它写进 scheme 的 Build/Archive entries 只会"编译"扩展，不会嵌入 IPA。
       - target: AltWidgetExtension
+        embed: true
+      # TREENB_LIVEPROCESS: LiveContainer 多进程扩展进程（AR Viewer 扩展点）。
+      # guest 跑在独立 appex 进程里，主 App 只做管理面，dock 切换不重启。
+      - target: LiveProcess
         embed: true
       # openSSS 原有的 SPM 依赖（主壳签名/续签/应用源全靠这些）
       - package: SideSign
@@ -751,6 +758,48 @@ targets:
       # openSSS 自带 Widget Intent 仍需 AppIntents
       - sdk: AppIntents.framework
 
+  # ===== LiveProcess 扩展进程（多进程 / dock 切换核心）=====
+  LiveProcess:
+    type: com.apple.product-type.app-extension
+    platform: iOS
+    settings:
+      base:
+        PRODUCT_NAME: LiveProcess
+        PRODUCT_BUNDLE_IDENTIFIER: com.openssai.app.LiveProcess
+        EXECUTABLE_NAME: LiveProcess
+        IPHONEOS_DEPLOYMENT_TARGET: '15.0'
+        DEAD_CODE_STRIPPING: NO
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: LiveProcess
+        INFOPLIST_KEY_GCSupportsControllerUserInteraction: YES
+        INFOPLIST_KEY_GCSupportsGameMode: YES
+        INFOPLIST_KEY_NFCReaderUsageDescription: "The guest app is requesting for this permission."
+        INFOPLIST_KEY_NSAppleMusicUsageDescription: "The guest app is requesting for this permission."
+        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: "The guest app is requesting for this permission."
+        INFOPLIST_KEY_NSBluetoothPeripheralUsageDescription: "The guest app is requesting for this permission."
+        INFOPLIST_KEY_NSCameraUsageDescription: "The guest app is requesting for this permission."
+        INFOPLIST_KEY_NSContactsUsageDescription: "The guest app is requesting for this permission."
+        INFOPLIST_KEY_NSFaceIDUsageDescription: "The guest app is requesting for this permission."
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "The guest app is requesting for this permission."
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "The guest app is requesting for this permission."
+        INFOPLIST_KEY_NSMotionUsageDescription: "The guest app is requesting for this permission."
+        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "The guest app is requesting for this permission."
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "The guest app is requesting for this permission."
+    sources:
+      - path: upstream/TreeNewBee/LiveProcess
+        excludes:
+          - 'Info.plist'
+          - '*.entitlements'
+    info:
+      path: upstream/TreeNewBee/LiveProcess/Info.plist
+      properties:
+        CFBundleIdentifier: com.openssai.app.LiveProcess
+        CFBundleExecutable: LiveProcess
+        CFBundleDisplayName: LiveProcess
+        CFBundlePackageType: XPC!
+    entitlements:
+      path: upstream/TreeNewBee/LiveProcess/LiveProcess.entitlements
+
 # ---------- Schemes ----------
 schemes:
   TreeNB-App:
@@ -763,6 +812,7 @@ schemes:
         ZSign: all
         TreeNB: all
         AltWidgetExtension: all
+        LiveProcess: all
     run:
       target: TreeNB
     archive:
