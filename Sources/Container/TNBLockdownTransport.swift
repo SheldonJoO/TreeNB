@@ -32,9 +32,30 @@ enum TNBLockdownTransport {
     /// 中文诊断摘要，直接附在操作失败弹窗里（无需抓系统日志）
     private(set) static var diagnosticSummary: String = "桥尚未执行自检"
 
+    /// 桥只服务经典 Lockdown 配对文件（62078）；RPPairing 走独立 49152 通道，不可改端口/IP。
+    private static var isLockdownMode: Bool {
+        PairingFileManager.shared.activeProtocol == .lockdown
+    }
+
     /// 每次签名/安装/续签前调用：启动链自检失败时允许重试
     @discardableResult
     static func ensureStartedIfNeeded() async -> Bool {
+        if !isLockdownMode {
+            // 从 Lockdown 切到 RPPairing：还原桥改过的全局状态
+            lock.lock()
+            let wasEnabled = enabled
+            enabled = false; started = false; probeResult = nil
+            lock.unlock()
+            if wasEnabled {
+                MinimuxerConstants.lockdowndPort = lockdowndPort
+                await MainActor.run {
+                    ConnectionConfig.shared.useLocalVPN = true
+                    ConnectionConfig.shared.remoteServerIp = "10.7.0.1"
+                }
+            }
+            diagnosticSummary = "当前为远程配对(RPPairing)通道，桥仅适用于经典 Lockdown，未启用"
+            return false
+        }
         lock.lock()
         let already = enabled
         lock.unlock()
@@ -46,6 +67,10 @@ enum TNBLockdownTransport {
     /// 自检通过 + 62079 监听成功后才切换上游网关；否则保持原样并写明原因。
     @discardableResult
     static func ensureStarted() async -> Bool {
+        guard isLockdownMode else {
+            diagnosticSummary = "当前为远程配对(RPPairing)通道，桥仅适用于经典 Lockdown，未启用"
+            return false
+        }
         lock.lock()
         if enabled { lock.unlock(); return true }
         if started { lock.unlock(); return false }
