@@ -38,6 +38,11 @@ for m in pat.finditer(proj):
         'productType': pt.group(1) if pt else '',
     })
 
+# TREENB_LIVEPROCESS_DISABLED: LiveProcess.appex 尚缺 LiveContainerShared 运行符号
+# （_LCRunGuestExtension / _LiveContainerMain / LCSharedUtils / performHookDyldApi），
+# 暂不进 Archive scheme，否则整包链接失败；多进程 + dock 补齐后再放开。
+targets = [t for t in targets if t['name'] != 'LiveProcess']
+
 print('[dbg] targets: ' + repr([(t['name'], t['productType']) for t in targets]))
 
 app = next(
