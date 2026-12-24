@@ -4616,4 +4616,35 @@ else
   warn "D10: 未找到 $WRAPPER_FILE，跳过"
 fi
 
+# D13. 导入配对文件后同步首选协议，避免首选指向未配置的另一协议导致 pairingNotLoaded
+PFM_FILE="$ROOT/upstream/openSSS/SideStore/Core/Pairing/PairingFileManager.swift"
+if [ -f "$PFM_FILE" ]; then
+python3 - "$PFM_FILE" <<'PYD13'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+if 'TREENB_D13_PAIRING_PROTOCOL' in s:
+    print('  PairingFileManager.swift: D13 已注入'); sys.exit(0)
+old = '''        debugLog("[PairingFile] Saved \\(parsed.mode.rawValue) pairing file to: \\(destinationURL.path)")
+        UserDefaults.standard.isPairingReset = false
+        return parsed'''
+new = '''        debugLog("[PairingFile] Saved \\(parsed.mode.rawValue) pairing file to: \\(destinationURL.path)")
+        UserDefaults.standard.isPairingReset = false
+        // TREENB_D13_PAIRING_PROTOCOL: 导入哪份配对文件就以哪份为首选/当前协议，
+        // 避免首选协议仍指向未配置的另一协议，导致 minimuxer 以错协议启动而 pairingNotLoaded
+        self.preferredProtocol = parsed.mode
+        self.persistedActiveProtocol = parsed.mode
+        return parsed'''
+if old not in s:
+    raise SystemExit('D13 锚点未命中，上游结构已变')
+s = s.replace(old, new, 1)
+open(p, 'w', encoding='utf-8').write(s)
+print('  PairingFileManager.swift: 导入后同步首选协议已注入（D13）')
+PYD13
+  grep -q 'TREENB_D13_PAIRING_PROTOCOL' "$PFM_FILE" || { echo "FATAL[D13]: 校验失败" >&2; exit 25; }
+  ok "D13: 导入配对文件后同步首选协议已注入"
+else
+  warn "D13: 未找到 $PFM_FILE，跳过"
+fi
+
 log "✅ 全部补丁执行完毕。下一步：xcodegen generate && 真机 Spike（docs/启动链改造设计.md §5）"
