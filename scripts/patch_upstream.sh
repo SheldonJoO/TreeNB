@@ -4327,7 +4327,7 @@ new1 = '''            let isDifferentSideStore = Self.isDifferentSideStoreContai
                     let payload: [String: Any] = ["lastBundlePath": Bundle.main.bundlePath, "apps": list]
                     if let data = try? JSONSerialization.data(withJSONObject: payload, options: []) {
                         try? data.write(to: out)
-                        debugLog("[TREENB_D4] wrote \\(list.count) active apps to StagedSelfReinstallApps.json")
+                        self.debugLog("[TREENB_D4] wrote \\(list.count) active apps to StagedSelfReinstallApps.json")
                     }
                 }'''
 if old1 not in s1:
