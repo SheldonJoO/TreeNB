@@ -24,6 +24,7 @@ struct ContainerRootView: View {
     @State private var showImportMenu = false
     @State private var showAPK = false
     @State private var showBootstrap = false
+    @State private var showSources = false
 
     var body: some View {
         AdaptiveNavigation {
@@ -73,6 +74,11 @@ struct ContainerRootView: View {
                             showWidgetSettings = true
                         } label: {
                             Label("小组件应用设置", systemImage: "star.fill")
+                        }
+                        SwiftUI.Button {
+                            showSources = true
+                        } label: {
+                            Label("软件源", systemImage: "square.stack.3d.up.fill")
                         }
                         SwiftUI.Button {
                             showBootstrap = true
@@ -168,6 +174,9 @@ struct ContainerRootView: View {
                 AdaptiveNavigation {
                     BootstrapCenterView()
                 }
+            }
+            .sheet(isPresented: $showSources) {
+                SourcesHostView()
             }
             .confirmationDialog("选择要安装的应用类型", isPresented: $showImportMenu, titleVisibility: .visible) {
                 SwiftUI.Button("安装 IPA（iOS 应用）") { showImporter = true }
@@ -357,6 +366,20 @@ private struct GuestTile: View {
     private var displayName: String {
         AppNameLoader.name(for: bundle)
     }
+}
+
+// MARK: - 软件源（上游 openSSS Sources.storyboard）
+
+private struct SourcesHostView: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> UINavigationController {
+        let storyboard = UIStoryboard(name: "Sources", bundle: nil)
+        let vc = storyboard.instantiateViewController(withIdentifier: "sourcesViewController")
+        let nav = UINavigationController(rootViewController: vc)
+        nav.navigationBar.prefersLargeTitles = true
+        return nav
+    }
+
+    func updateUIViewController(_ uiViewController: UINavigationController, context: Context) {}
 }
 
 // MARK: - IPA 导入（UIDocumentPicker）

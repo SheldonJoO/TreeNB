@@ -4518,4 +4518,27 @@ else
   warn "D6: 未找到 $APPIDS_VC，跳过"
 fi
 
+# D7. 软件源 storyboard 模块名对齐 TreeNB（上游写死 SideStore，instantiate 会崩）
+SRC_STORYBOARD="$ROOT/upstream/openSSS/AltStore/Sources/Sources.storyboard"
+if [ -f "$SRC_STORYBOARD" ]; then
+python3 - "$SRC_STORYBOARD" <<'PYD7'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+if 'TREENB_D7_SOURCES_MODULE' in s:
+    print('  Sources.storyboard: D7 已注入'); sys.exit(0)
+if 'customModule="SideStore"' not in s:
+    raise SystemExit('D7 锚点未命中，上游结构已变')
+s = s.replace('customModule="SideStore"', 'customModule="TreeNB"')
+s = s.replace('<!-- TREENB_D7_SOURCES_MODULE -->', '')
+s = s.replace('<document ', '<!-- TREENB_D7_SOURCES_MODULE -->\n<document ', 1)
+open(p, 'w', encoding='utf-8').write(s)
+print('  Sources.storyboard: customModule 已对齐 TreeNB（D7）')
+PYD7
+  grep -q 'TREENB_D7_SOURCES_MODULE' "$SRC_STORYBOARD" || { echo "FATAL[D7]: 校验失败" >&2; exit 21; }
+  ok "D7: 软件源 storyboard 模块名已对齐"
+else
+  warn "D7: 未找到 $SRC_STORYBOARD，跳过"
+fi
+
 log "✅ 全部补丁执行完毕。下一步：xcodegen generate && 真机 Spike（docs/启动链改造设计.md §5）"
