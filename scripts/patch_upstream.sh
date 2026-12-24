@@ -4596,4 +4596,44 @@ else
   warn "D9: 未找到 $WRAPPER_FILE，跳过"
 fi
 
+# D10. 每次操作前重试 ldprobe 桥，并把桥状态直接附到 VPN 报错弹窗（免去抓系统日志）
+if [ -f "$WRAPPER_FILE" ]; then
+python3 - "$WRAPPER_FILE" <<'PYD10'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+if 'TREENB_D10_LDPROBE_DIAG' in s:
+    print('  MinimuxerWrapper.swift: D10 已注入'); sys.exit(0)
+old1 = '    await AppBootManager.shared.waitForBootSequence()'
+new1 = '''    await AppBootManager.shared.waitForBootSequence()
+    // TREENB_D10_LDPROBE_DIAG: 每次签名/安装/续签前确保桥已就绪（启动链失败可重试）
+    #if !targetEnvironment(simulator)
+    await TNBLockdownTransport.ensureStartedIfNeeded()
+    #endif'''
+old2 = '''            if case .failure(let error) = await isMinimuxerReady() {
+                throw error.asOperationError
+            }'''
+new2 = '''            if case .failure(let error) = await isMinimuxerReady() {
+                #if !targetEnvironment(simulator)
+                let diag = TNBLockdownTransport.diagnosticSummary
+                switch error {
+                case .noVPN(let r): throw OperationError.noVPN(reason: r + "\\n【树应用桥状态】" + diag)
+                case .invalidVPN(let r): throw OperationError.invalidVPN(reason: r + "\\n【树应用桥状态】" + diag)
+                default: break
+                }
+                #endif
+                throw error.asOperationError
+            }'''
+if old1 not in s or old2 not in s:
+    raise SystemExit('D10 锚点未命中，上游结构已变')
+s = s.replace(old1, new1, 1).replace(old2, new2, 1)
+open(p, 'w', encoding='utf-8').write(s)
+print('  MinimuxerWrapper.swift: 操作前重试 + 报错附桥状态已注入（D10）')
+PYD10
+  grep -q 'TREENB_D10_LDPROBE_DIAG' "$WRAPPER_FILE" || { echo "FATAL[D10]: 校验失败" >&2; exit 24; }
+  ok "D10: 桥状态直出报错弹窗 + 操作前重试已注入"
+else
+  warn "D10: 未找到 $WRAPPER_FILE，跳过"
+fi
+
 log "✅ 全部补丁执行完毕。下一步：xcodegen generate && 真机 Spike（docs/启动链改造设计.md §5）"

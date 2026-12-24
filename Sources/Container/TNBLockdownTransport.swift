@@ -29,8 +29,21 @@ enum TNBLockdownTransport {
     private static var started = false
     private static var enabled = false
     private static var probeResult: TNBDirectLockdownProbe.ProbeResult?
+    /// 中文诊断摘要，直接附在操作失败弹窗里（无需抓系统日志）
+    private(set) static var diagnosticSummary: String = "桥尚未执行自检"
 
-    /// 签名/安装/续签前调用。自检通过 → 启动本地桥并切换上游网关；否则保持原样。
+    /// 每次签名/安装/续签前调用：启动链自检失败时允许重试
+    @discardableResult
+    static func ensureStartedIfNeeded() async -> Bool {
+        lock.lock()
+        let already = enabled
+        lock.unlock()
+        if already { return true }
+        lock.lock(); started = false; lock.unlock()
+        return await ensureStarted()
+    }
+
+    /// 自检通过 + 62079 监听成功后才切换上游网关；否则保持原样并写明原因。
     @discardableResult
     static func ensureStarted() async -> Bool {
         lock.lock()
@@ -45,12 +58,20 @@ enum TNBLockdownTransport {
         }.value
         guard let result else {
             lock.lock(); started = false; lock.unlock()
+            diagnosticSummary = "桥自检未通过（QueryType 无响应），保持本地 VPN 通道"
             NSLog("[TreeNB][LdprobeTransport] QueryType 自检未通过，保持原回环配置")
             return false
         }
 
+        // 必须先确认 62079 真正监听成功，再切端口；否则上游会连到空端口被 reset
+        guard startAcceptLoop() else {
+            lock.lock(); started = false; lock.unlock()
+            diagnosticSummary = "桥自检通过但 127.0.0.1:62079 监听失败，保持本地 VPN 通道"
+            NSLog("[TreeNB][LdprobeTransport] 监听失败，未切换上游端口")
+            return false
+        }
+
         lock.lock(); probeResult = result; lock.unlock()
-        DispatchQueue.global(qos: .utility).async { acceptLoop() }
         // 上游网关端口改为桥端口（MinimuxerConstants.lockdowndPort 由 D8 注入改为 var）
         MinimuxerConstants.lockdowndPort = bridgePort
         await MainActor.run {
@@ -58,16 +79,28 @@ enum TNBLockdownTransport {
             ConnectionConfig.shared.remoteServerIp = "127.0.0.1"
         }
         lock.lock(); enabled = true; lock.unlock()
+        diagnosticSummary = "桥已启用 127.0.0.1:62079 → \(result.interface) \(result.ip):62078"
         NSLog("[TreeNB][LdprobeTransport] 桥已启用 127.0.0.1:\(bridgePort) -> ldprobe 62078 (\(result.interface) \(result.ip), directDst=\(result.directDestination))")
         return true
     }
 
     // MARK: - 本地监听与转发
 
-    private static func acceptLoop() {
+    /// 同步等待 bind/listen 结果（最多 2 秒），成功才允许切换上游端口
+    private static func startAcceptLoop() -> Bool {
+        let sem = DispatchSemaphore(value: 0)
+        var ok = false
+        DispatchQueue.global(qos: .utility).async {
+            ok = bindAndListen()
+            sem.signal()
+        }
+        _ = sem.wait(timeout: .now() + 2.0)
+        return ok
+    }
+
+    private static func bindAndListen() -> Bool {
         let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
-        guard fd >= 0 else { NSLog("[TreeNB][LdprobeTransport] listen socket failed"); return }
-        defer { Darwin.close(fd) }
+        guard fd >= 0 else { NSLog("[TreeNB][LdprobeTransport] listen socket failed"); return false }
         var reuse: Int32 = 1
         setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout<Int32>.size))
 
@@ -83,10 +116,16 @@ enum TNBLockdownTransport {
         }
         guard bindErr == 0, Darwin.listen(fd, 16) == 0 else {
             NSLog("[TreeNB][LdprobeTransport] bind/listen 127.0.0.1:\(bridgePort) failed errno=\(errno)")
-            return
+            Darwin.close(fd)
+            return false
         }
         NSLog("[TreeNB][LdprobeTransport] listening 127.0.0.1:\(bridgePort)")
+        DispatchQueue.global(qos: .utility).async { acceptLoop(fd) }
+        return true
+    }
 
+    private static func acceptLoop(_ fd: Int32) {
+        defer { Darwin.close(fd) }
         while true {
             var peer = sockaddr_in()
             var len = socklen_t(MemoryLayout<sockaddr_in>.size)
@@ -113,10 +152,12 @@ enum TNBLockdownTransport {
             return
         }
         guard let remoteFD = openLDProbe(result: result, port: lockdowndPort) else {
+            diagnosticSummary = "桥已启用但转发连接 \(result.ip):62078 失败"
             NSLog("[TreeNB][LdprobeTransport] ldprobe connect failed for \(result.ip)")
             return
         }
         defer { Darwin.close(remoteFD) }
+        diagnosticSummary = "桥已启用并连通 \(result.interface) \(result.ip):62078"
         NSLog("[TreeNB][LdprobeTransport] bridge connected via \(result.interface) \(result.ip)")
 
         let group = DispatchGroup()
