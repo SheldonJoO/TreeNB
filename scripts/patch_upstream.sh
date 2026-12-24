@@ -4565,4 +4565,35 @@ else
   warn "D8: 未找到 $CONST_FILE，跳过"
 fi
 
+# D9. ldprobe 传输层统一入口：AppBootManager 启动链也先过桥，覆盖安装/续签/JIT/设备管理
+WRAPPER_FILE="$ROOT/upstream/openSSS/SideStore/Core/DeviceApi/MinimuxerWrapper.swift"
+if [ -f "$WRAPPER_FILE" ]; then
+python3 - "$WRAPPER_FILE" <<'PYD9'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+if 'TREENB_D9_LDPROBE_BOOT' in s:
+    print('  MinimuxerWrapper.swift: D9 已注入'); sys.exit(0)
+old = '''func minimuxerStart(_ pairingFile: String, preferred: PairingProtocol? = nil) async throws {
+    defer { debugLog("[openSSS] minimuxerStart(pairingFile) completed") }
+    #if targetEnvironment(simulator)'''
+new = '''func minimuxerStart(_ pairingFile: String, preferred: PairingProtocol? = nil) async throws {
+    defer { debugLog("[openSSS] minimuxerStart(pairingFile) completed") }
+    // TREENB_D9_LDPROBE_BOOT: 统一传输层入口，AppBootManager 启动链与安装链共用 ldprobe 桥
+    #if !targetEnvironment(simulator)
+    await TNBLockdownTransport.ensureStarted()
+    #endif
+    #if targetEnvironment(simulator)'''
+if old not in s:
+    raise SystemExit('D9 锚点未命中，上游结构已变')
+s = s.replace(old, new, 1)
+open(p, 'w', encoding='utf-8').write(s)
+print('  MinimuxerWrapper.swift: minimuxerStart 已接入 ldprobe 桥（D9）')
+PYD9
+  grep -q 'TREENB_D9_LDPROBE_BOOT' "$WRAPPER_FILE" || { echo "FATAL[D9]: 校验失败" >&2; exit 23; }
+  ok "D9: ldprobe 传输层启动链统一入口已注入"
+else
+  warn "D9: 未找到 $WRAPPER_FILE，跳过"
+fi
+
 log "✅ 全部补丁执行完毕。下一步：xcodegen generate && 真机 Spike（docs/启动链改造设计.md §5）"
