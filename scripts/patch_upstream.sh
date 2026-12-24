@@ -4541,4 +4541,28 @@ else
   warn "D7: 未找到 $SRC_STORYBOARD，跳过"
 fi
 
+# D8. ldprobe 传输层：lockdowndPort 改为 var 供本地桥运行时切换
+CONST_FILE="$ROOT/upstream/openSSS/Dependencies/minimuxer/Common/MinimuxerConstants.swift"
+if [ -f "$CONST_FILE" ]; then
+python3 - "$CONST_FILE" <<'PYD8'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+if 'TREENB_D8_LDPROBE_PORT' in s:
+    print('  MinimuxerConstants.swift: D8 已注入'); sys.exit(0)
+old = '    public static let lockdowndPort: UInt16 = 62078     // lockdown daemon port'
+new = ('    // TREENB_D8_LDPROBE_PORT: 改为 var，ldprobe 自检通过时由本地桥切换为桥端口\n'
+       '    public static var lockdowndPort: UInt16 = 62078     // lockdown daemon port')
+if old not in s:
+    raise SystemExit('D8 锚点未命中，上游结构已变')
+s = s.replace(old, new, 1)
+open(p, 'w', encoding='utf-8').write(s)
+print('  MinimuxerConstants.swift: lockdowndPort 已改为 var（D8）')
+PYD8
+  grep -q 'TREENB_D8_LDPROBE_PORT' "$CONST_FILE" || { echo "FATAL[D8]: 校验失败" >&2; exit 22; }
+  ok "D8: ldprobe 传输层端口可切换已注入"
+else
+  warn "D8: 未找到 $CONST_FILE，跳过"
+fi
+
 log "✅ 全部补丁执行完毕。下一步：xcodegen generate && 真机 Spike（docs/启动链改造设计.md §5）"

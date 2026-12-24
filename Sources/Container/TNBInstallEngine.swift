@@ -75,9 +75,10 @@ final class TNBInstallEngine {
         guard let pf = PairingFileManager.shared.fetchPairingFile() else {
             throw TNBInstallError.missingPairing
         }
-        // TREENB_DIRECT_LOCKDOWN_P0: 经典直连配对文件 → 自动探测本机真实 IPv4 端点，
-        // 免回环 VPN 直连 lockdownd:62078；RPPairing 保持原回环配置不变。
-        TNBDirectLockdownProbe.autoConfigureIfNeeded(pairingFile: pf)
+        // TREENB_LDPROBE_TRANSPORT: ldprobe 双栈自检通过则启用本地转发桥，
+        // 上游网关经 127.0.0.1:62079 直达 lockdownd:62078，代理 VPN 不用关；
+        // 自检失败则完全不动配置，保持原回环通道。
+        await TNBLockdownTransport.ensureStarted()
         try await minimuxerStart(pf, preferred: PairingFileManager.shared.preferredProtocol)
         _ = try await fetchUDID(forceLive: true)
     }
